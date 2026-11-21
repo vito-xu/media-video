@@ -50,6 +50,36 @@ GROUP_RULES = [
 GROUP_ORDER = ["央视频道", "卫视频道", "体育频道", "电影频道", "少儿动画",
                "咪咕直播", "音乐频道", "游戏频道", "经典剧场"]
 
+# 各档位流畅播放所需带宽（Mbps），留 50% 余量。行业通行取值
+QUALITY_NEEDS = [("480p", 3.0), ("720p", 5.0), ("1080p", 10.0), ("4K", 25.0)]
+HEADROOM = 1.5
+
+
+def tier_of(mbps):
+    """实测吞吐(MB/s) → 这条线路能承载的最高档位（含 50% 缓冲余量）"""
+    m = mbps * 8
+    best = "不足480p"
+    for name, need in QUALITY_NEEDS:
+        if m >= need * HEADROOM:
+            best = name
+    return best
+
+
+# 源画质分档用「直播编码效率」视角，比上面的流畅带宽需求低一档：
+# 直播 H.264 720p 常见 2.5-4Mbps，用 5Mbps 卡会把大量正常 720p 源判成低清
+SRC_TIERS = [("480p", 1.2), ("720p", 2.5), ("1080p", 6.0), ("4K", 15.0)]
+
+
+def quality_of(bitrate):
+    """源内容码率(MB/s) → 源的实际画质档位"""
+    m = bitrate * 8
+    best = "低清"
+    for name, need in SRC_TIERS:
+        if m >= need:
+            best = name
+    return best
+
+
 CTX = ssl.create_default_context()
 CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE
@@ -185,7 +215,9 @@ def deep_probe(url, max_segments=2, seg_bytes=1500 * 1024, seg_timeout=4.0):
     margin = mbps / bitrate if bitrate > 0 else 0
     return {"ok": True, "mbps": round(mbps, 2), "bitrate": round(bitrate, 2),
             "margin": round(margin, 1), "segs_ok": ok_n, "height": height,
-            "latency": int(dt * 1000), "cost": round(time.time() - t0, 1)}
+            "tier": tier_of(mbps), "quality": quality_of(bitrate),
+            "latency": int(dt * 1000),
+            "cost": round(time.time() - t0, 1)}
 
 
 def main():
@@ -270,8 +302,8 @@ def main():
             if args.fast:
                 lines.append(f'{name}\t{info["group"]}\t-\t-\t-\t{c["ms"]}ms\t{c["url"]}')
             else:
-                lines.append(f'{name}\t{info["group"]}\t{c["height"]}p\t{c["mbps"]}MB/s'
-                             f'\t余量{c["margin"]}x\t{c["latency"]}ms\t{c["url"]}')
+                lines.append(f'{name}\t{info["group"]}\t源{c["quality"]}\t{c["height"]}p'
+                             f'\t{c["mbps"]}MB/s\t余量{c["margin"]}x\t{c["latency"]}ms\t{c["url"]}')
     open(bak, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
     from collections import Counter
@@ -282,6 +314,10 @@ def main():
         avg = sum(v[0]["margin"] for _, _, _, v in picked) / max(len(picked), 1)
         slow = [x for x in picked if x[3][0]["mbps"] < 2]
         print(f"   平均缓冲余量 {avg:.1f}x，吞吐 <2MB/s 的频道 {len(slow)} 个")
+        qs = Counter(x[3][0].get("quality", "?") for x in picked)
+        order = [n for n, _ in SRC_TIERS] + ["低清"]
+        dist = "  ".join(f"{t}:{qs[t]}" for t in order if qs.get(t))
+        print(f"   源画质分布：{dist}")
     print(f"✓ 备用表 {bak}")
 
 
