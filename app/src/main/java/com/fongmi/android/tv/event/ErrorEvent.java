@@ -35,6 +35,10 @@ public class ErrorEvent {
         EventBus.getDefault().post(new ErrorEvent(Type.TIMEOUT, -1));
     }
 
+    public static void line(int code) {
+        EventBus.getDefault().post(new ErrorEvent(Type.LINE, code));
+    }
+
     public static void extract(String msg) {
         EventBus.getDefault().post(new ErrorEvent(Type.EXTRACT, msg));
     }
@@ -67,10 +71,11 @@ public class ErrorEvent {
         if (type == Type.FLAG) return ResUtil.getString(R.string.error_play_flag);
         if (type == Type.PARSE) return ResUtil.getString(R.string.error_play_parse);
         if (type == Type.TIMEOUT) return ResUtil.getString(R.string.error_play_timeout);
+        if (type == Type.LINE) return ResUtil.getString(R.string.error_play_url, code);
         return msg;
     }
 
     public enum Type {
-        URL, DRM, FLAG, PARSE, TIMEOUT, EXTRACT
+        URL, DRM, FLAG, PARSE, TIMEOUT, EXTRACT, LINE
     }
 }

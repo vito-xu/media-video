@@ -94,7 +94,7 @@ public class Players implements Player.Listener, ParseCallback {
     private Players(Activity activity) {
         decode = Setting.getDecode();
         builder = new StringBuilder();
-        runnable = ErrorEvent::timeout;
+        runnable = this::checkTimeout;
         formatter = new Formatter(builder, Locale.getDefault());
         position = C.TIME_UNSET;
         createSession(activity);
@@ -558,6 +558,22 @@ public class Players implements Player.Listener, ParseCallback {
     @Override
     public void onPlayerError(@NonNull PlaybackException error) {
         Logger.t(TAG).e(error.errorCode + "," + url);
-        ErrorEvent.url(error.errorCode);
+        // 明确的 HTTP 层失败（502/404/明文限制等）直接判定线路失效，跳过同线路重试
+        if (isLineError(error.errorCode)) ErrorEvent.line(error.errorCode);
+        else ErrorEvent.url(error.errorCode);
+    }
+
+    private boolean isLineError(int code) {
+        return code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                || code == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                || code == PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED
+                || code == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE;
+    }
+
+    private void checkTimeout() {
+        // 超时且没有任何媒体数据（manifest/分片都没到）→ 线路失效，立即换线路；
+        // 已有数据只是加载慢（如首帧 30s 的源）→ 保持原有的重试逻辑
+        if (getDuration() <= 0 && getBuffered() <= 0) ErrorEvent.line(-1);
+        else ErrorEvent.timeout();
     }
 }

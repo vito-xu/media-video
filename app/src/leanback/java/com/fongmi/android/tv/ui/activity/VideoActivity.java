@@ -1089,6 +1089,10 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onErrorEvent(ErrorEvent event) {
         if (isBackground()) return;
+        if (event.getType() == ErrorEvent.Type.LINE) {
+            onError(event);
+            return;
+        }
         if (mPlayers.retried()) onError(event);
         else if (event.isExo()) onCheck(event);
         else onRefresh();

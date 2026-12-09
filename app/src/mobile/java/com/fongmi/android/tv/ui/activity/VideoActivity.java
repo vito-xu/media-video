@@ -1147,6 +1147,10 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onErrorEvent(ErrorEvent event) {
         if (isRedirect()) return;
+        if (event.getType() == ErrorEvent.Type.LINE) {
+            onError(event);
+            return;
+        }
         if (mPlayers.retried()) onError(event);
         else if (event.isExo()) onCheck(event);
         else onRefresh();
