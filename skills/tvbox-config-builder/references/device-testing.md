@@ -77,6 +77,16 @@ console.log('apiGet: ' + path + ' status=' + (res ? res.status : 'null') + ' len
 | 分类能出、列表空 | JS 加载了但 API 失败 → 看 `quickjs` tag 的 apiGet 状态码 | 签名过期 / UA / Referer / 参数缺失 |
 | 手机抓不到配置 | 服务没起 / IP 变了 / nohup 被回收 | 用服务器访问日志 + curl 双向验证 |
 
+## 远程配置与 JS 缓存（高频坑）
+
+改完爬虫后真机仍是旧行为，按顺序排查：
+
+1. **确认当前配置源**：数据库 `Config` 表 `ORDER BY time DESC LIMIT 1` 才是生效配置；`shared_prefs` 里的 `config_0` 只是记录，不一定生效。`assets://config.json` 才是走 APK 内置源
+2. **远程配置优先**：配置是 http URL 时，`./js/xxx.js` 从远程仓库下载，**覆盖安装 APK 不会更新它**
+3. **清 JS 缓存**：`adb shell run-as com.fongmi.android.tv rm -rf cache/js`，再 force-stop + 启动
+4. **验证域名**：切到该源，看 logcat 里 `vod_id`/`vod_pic` 是否已是新域名；仍是旧域名说明缓存没清或配置源没换
+5. **改配置指向别的 URL**：直接改数据库 `Config.url` 并更新时间最稳（改完删 `-wal`/`-shm`），比改 SharedPreferences 可靠
+
 ## 验收清单（全部 ✓ 才算上线）
 
 1. App 拉到配置，站点名出现，分类与站点一致

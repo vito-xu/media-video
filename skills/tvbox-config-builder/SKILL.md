@@ -41,6 +41,8 @@ agent_created: true
 | 403 + `cf_chl_opt`（无 managed） | CF JS 挑战 | cloudscraper 通常可解 |
 | 响应含 "you have been blocked" | IP 封禁 | 换 IP |
 
+> 国内站先清代理再测：`env -u http_proxy -u https_proxy -u all_proxy python3 probe_site.py <url>`，否则国内站走海外代理会被测成假 502。
+
 ### 1.2 列表页结构分析
 用 `assets/analyze_page.js`（Playwright，支持代理）dump 列表页，然后：
 - 数卡片容器 class、`<a href>` 模式、图片属性（`src`/`data-src`/`data-echo`）、标题位置（`alt`/子 div）
@@ -171,6 +173,13 @@ config.json 的 sites 片段：
 - 真机 UI 自动化三坑：锁屏 = uiautomator 空 dump（先常亮）；触摸注入对部分视图失效（改 DPAD 焦点导航 + `keyevent 23`）；dump 窗口坐标与 input tap 屏幕坐标有刘海偏移（查 `mAppBounds`）
 - App 配置对话框：输入后软键盘会盖住确定按钮，先 `keyevent 4` 收键盘再点，否则提交是假象（用服务器访问日志验证真到达）
 - 无线 adb 配对端口 ≠ 连接端口，断连后 `adb mdns services` 查新端口重连
+- **域名迁移/多级跳转**：curl 得到 301/302 先别判死，用浏览器跟随看**最终 URL**（可能多级：`huahaiyy.com → kingtv.vip → godyrs.cc`）；旧域名常叠加频率/人机风控（429），以最终站为准改 HOST，路径结构通常不变
+- **国内站验证不要挂海外代理**：代理出口访问国内站会 502，极易误判“站点下线”；先 `curl --noproxy '*'` 直连，或用关闭系统代理的真实浏览器。无头浏览器对国内站也常被 WAF 拦成空白页，不能作为“站点挂了”的证据
+- **harness 的 curl 必须 `--compressed`**：gzip 站点不解压会 parse 出 0 条（假故障）；`test_spider.js` 已默认加，自己写测试脚本时别漏
+- **远程配置下改本地 APK 不生效**：先确认配置源是 `assets://config.json` 还是远程 URL；远程配置优先加载远程 js，覆盖安装**不会**清 `cache/js`，需 `run-as rm -rf cache/js`；数据库 `Config` 表按 `time DESC` 取当前配置，只改 SharedPreferences 不够
+- **jsDelivr 有 50MB 仓库上限**：仓库含 APK/AAR 超限会 403 或长期回退旧缓存（症状：改了文件线上一直不变）。把 `config.json + js + live` 拆到轻量仓库，用发布脚本同步并 purge
+- **播放线路失效 ≠ 源失效**：逐线路验证；第一条 CDN 502 时切线路（案例：飞宇「非凡资源」、555cin 部分 ffzy 线路）
+- **MP4 直链含空格**：原样请求 404，必须 `%20`/`encodeURI` 编码（案例：新东方课堂课程视频）
 
 ## Resources
 
@@ -181,7 +190,7 @@ config.json 的 sites 片段：
 
 ### references/
 - `spider-contract.md` — Spider 方法契约、JSON 返回格式、site 配置字段、相对路径解析规则
-- `site-patterns.md` — 九种站点数据模式（CMS API / SSR / Alpine+API / og meta / 下载页 / data-source / packed JS / JSONP / 签名 API）的识别与解析策略，含真实案例
+- `site-patterns.md` — 十种站点数据模式（CMS API / SSR / Alpine+API / og meta / 下载页 / data-source / packed JS / JSONP / 签名 API / 域名迁移）的识别与解析策略，含真实案例
 - `anticrawl.md` — 封锁分级、基建选型、GFW 部署现实、cloudscraper 没落与 stealth 替代
 - `device-testing.md` — 真机验证手册：无线 adb、LAN 托管、UI 自动化四坑、console.log 调试管道、播放断言与静默失败速查
 

@@ -4,7 +4,7 @@
  *
  * 用 Node vm 加载 spider 文件（export default spider → globalThis.__SPIDER__），
  * mock 同步的 globalThis._http（与 Android QuickJS 运行时同语义），
- * 支持实网抓取（curl，可走代理）与本地样本回放两种模式。
+ * 支持实网抓取（curl，自动解压 gzip，可走代理）与本地样本回放两种模式。
  *
  * 用法:
  *   node test_spider.js <spider.js> <command> [args...] [选项]
