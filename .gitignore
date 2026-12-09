@@ -28,3 +28,4 @@ app/src/main/assets/live/
 
 # 助手工作记忆
 .workbuddy/
+.playwright-mcp/
