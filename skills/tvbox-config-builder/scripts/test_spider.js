@@ -77,7 +77,7 @@ function makeHttp(opts) {
     }
 
     // 实网模式：execSync curl
-    let cmd = `curl -s -m ${Math.ceil(timeout / 1000)} -w '\\n__STATUS__%{http_code}'`;
+    let cmd = `curl -s --compressed -m ${Math.ceil(timeout / 1000)} -w '\\n__STATUS__%{http_code}'`;
     if (opts.proxy) cmd += ` -x '${opts.proxy}'`;
     for (const [k, v] of Object.entries(headers)) {
       cmd += ` -H '${k}: ${String(v).replace(/'/g, "'\\''")}'`;
