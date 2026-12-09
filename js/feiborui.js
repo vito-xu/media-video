@@ -1,7 +1,7 @@
 /**
- * 百元电影网（k.feiborui.com）— maccms10 + bydyw 模板，SSR，type 3 QuickJS 爬虫
+ * 百元电影网（baiyuankzw.com，旧域名 k.feiborui.com）— maccms10 + bydyw 模板，SSR，type 3 QuickJS 爬虫
  *
- * 站点结构（2026-11-19 核实）:
+ * 站点结构（2026-12 核实，域名迁移后结构不变）:
  *   列表  /s/{cate}.html                        第 1 页，60 条/页
  *         /s/{cate}/page/{n}.html               翻页（1 基）
  *         /s/{cate}/area/{地区}/page/{n}.html    地区筛选（中文，需 URL 编码）
@@ -16,7 +16,7 @@
 
 console.log('SPIDER feiborui loaded v1');
 
-const HOST = 'http://k.feiborui.com';
+const HOST = 'http://baiyuankzw.com';
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 const PAGE_SIZE = 60;
 

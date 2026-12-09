@@ -49,7 +49,8 @@ function abs(url) {
   if (!url) return '';
   if (url.startsWith('//')) return `https:${url}`;
   if (url.startsWith('/')) return `${HOST}${url}`;
-  return url.replace(/^https?:\/\/v\.koolearn\.com/i, HOST);
+  // 播放直链可能含空格（如 "Issue Preparing Strategies1.mp4"），必须编码，否则 404
+  return url.replace(/^https?:\/\/v\.koolearn\.com/i, HOST).replace(/ /g, '%20');
 }
 
 function parseJsonpHtml(content) {

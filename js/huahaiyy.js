@@ -1,7 +1,9 @@
 /**
- * 花海影院（huahaiyy.com）— Tailwind SSR 模板，type 3 QuickJS 爬虫
+ * 花海影院（godyrs.cc，旧域名 huahaiyy.com → kingtv.vip）— Tailwind SSR 模板，type 3 QuickJS 爬虫
  *
- * 结构（2026-11 核实）:
+ * 结构（2026-12 核实）:
+ *   站点域名多次迁移，huahaiyy.com / kingtv.vip 会 302/风控，godyrs.cc 是最终可用站
+ *   路径结构未变
  *   /dianying.html /dianshiju.html /zongyi.html /dongman.html /duanju.html   频道列表，24 条/页
  *   ?class=剧情&area=中国大陆&year=2025&sort_field=play_hot&page=N           筛选 + 分页（page 0 基）
  *   /movie/{hash}-{id}.html   电影详情      /tv/{hash}-{id}.html   剧集详情
@@ -15,7 +17,7 @@
  * area/year 取两频道交集，避免出现点了空列表的取值。
  */
 
-const HOST = 'https://huahaiyy.com';
+const HOST = 'https://godyrs.cc';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const PAGE_SIZE = 24;
 
