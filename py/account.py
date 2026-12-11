@@ -394,7 +394,7 @@ def _load_qrcodegen():
 _qr_cache = {}
 
 
-def _qr_png(text, scale=10, border=4):
+def _qr_png(text, scale=14, border=4):
     """同一串只编码一次；Glide 重试或详情重进都直接复用。"""
     cache_key = (text, scale, border)
     if cache_key in _qr_cache:
