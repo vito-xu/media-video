@@ -684,12 +684,31 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
                 Notify.show(R.string.download_unsupported);
                 return;
             }
-            DownloadUtil.download(url);
+            Episode episode = getEpisode();
+            String episodeName = episode != null ? episode.getName() : mHistory == null ? "" : mHistory.getVodRemarks();
+            int number = episode != null ? episode.getNumber() : -1;
+            String name = mBinding.name.getText().toString();
+            String pic = !TextUtils.isEmpty(getPic()) ? getPic() : mHistory == null ? "" : mHistory.getVodPic();
+            DownloadUtil.download(url, name, episodeName, number, pic, getQualityName());
             Notify.show(R.string.download_added);
         } catch (Throwable e) {
             // 源地址类型不支持下载时避免崩溃
             Notify.show(R.string.download_unsupported);
         }
+    }
+
+    /** 读取当前选中的清晰度名称（下载列表展示用）；拿不到时返回空串 */
+    private String getQualityName() {
+        try {
+            for (int i = 0; i < mBinding.quality.getChildCount(); i++) {
+                View child = mBinding.quality.getChildAt(i);
+                if (child.isActivated() && child instanceof TextView) return ((TextView) child).getText().toString();
+            }
+            View child = mBinding.quality.getChildAt(mQualityAdapter.getPosition());
+            if (child instanceof TextView) return ((TextView) child).getText().toString();
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     private void onInfo() {

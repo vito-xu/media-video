@@ -3,6 +3,7 @@ package com.fongmi.android.tv.player.download;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.database.StandaloneDatabaseProvider;
@@ -19,6 +20,7 @@ import com.fongmi.android.tv.player.exo.CacheManager;
 import com.github.catvod.net.OkHttp;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,8 +61,16 @@ public class DownloadUtil {
         return url != null && url.contains(".m3u8") ? MimeTypes.APPLICATION_M3U8 : null;
     }
 
-    /** 添加下载任务（通过 DownloadService 启动前台服务驱动下载） */
+    /** 兼容旧调用：没有展示元数据时只记录下载地址 */
     public static void download(String url) {
+        download(url, null, null, -1, null, null);
+    }
+
+    /**
+     * 添加下载任务（通过 DownloadService 启动前台服务驱动下载）。
+     * 片名/集数/海报/清晰度写入 DownloadRequest.data，供下载列表离线展示。
+     */
+    public static void download(String url, @Nullable String name, @Nullable String episode, int number, @Nullable String pic, @Nullable String quality) {
         if (TextUtils.isEmpty(url) || !url.startsWith("http")) return;
         String key = cacheKey(url);
         String mime = mimeType(url);
@@ -72,6 +82,7 @@ public class DownloadUtil {
             // 普通直链（mp4/flv）用去 query 的稳定 key，与播放端保持一致以便命中缓存
             builder.setCustomCacheKey(key);
         }
+        builder.setData(new Meta(name, episode, number, pic, quality).toBytes());
         DownloadService.sendAddDownload(App.get(), FongmiDownloadService.class, builder.build(), true);
     }
 
@@ -85,6 +96,56 @@ public class DownloadUtil {
         } finally {
             if (cursor != null) cursor.close();
         }
+        // 索引里的进度每 5 秒才落库；用内存中的当前下载覆盖，保证界面每秒刷新到最新字节数
+        List<Download> current = getManager().getCurrentDownloads();
+        for (int i = 0; i < result.size(); i++) {
+            for (Download download : current) {
+                if (download.request.id.equals(result.get(i).request.id)) {
+                    result.set(i, download);
+                    break;
+                }
+            }
+        }
         return result;
+    }
+
+    /**
+     * 下载项的展示元数据，随 DownloadRequest.data 一起持久化。
+     * 旧版本下载没有该数据，读取时返回空对象，由界面做兜底。
+     */
+    public static class Meta {
+
+        public String name;
+        public String episode;
+        public int number;
+        public String pic;
+        public String quality;
+
+        public Meta() {
+            this.number = -1;
+        }
+
+        public Meta(@Nullable String name, @Nullable String episode, int number, @Nullable String pic, @Nullable String quality) {
+            this.name = name;
+            this.episode = episode;
+            this.number = number;
+            this.pic = pic;
+            this.quality = quality;
+        }
+
+        public byte[] toBytes() {
+            return App.gson().toJson(this).getBytes(StandardCharsets.UTF_8);
+        }
+
+        @NonNull
+        public static Meta from(@Nullable DownloadRequest request) {
+            if (request == null || request.data == null || request.data.length == 0) return new Meta();
+            try {
+                Meta meta = App.gson().fromJson(new String(request.data, StandardCharsets.UTF_8), Meta.class);
+                return meta == null ? new Meta() : meta;
+            } catch (Throwable ignored) {
+                return new Meta();
+            }
+        }
     }
 }

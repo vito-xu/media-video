@@ -187,4 +187,42 @@
         <item>選擇字幕</item>
     </string-array>
 
+    <string name="download_channel_name">下載</string>
+    <string name="download_channel_description">影片離線下載</string>
+    <string name="download_added">已加入下載</string>
+    <string name="download_unsupported">目前位址不支援下載</string>
+    <string name="download_pause">全部暫停</string>
+    <string name="download_resume">全部繼續</string>
+    <string name="download_empty">暫無下載</string>
+    <string name="download_manage">下載管理</string>
+    <string name="download_empty_guide">在詳情頁選集後點下載</string>
+    <string name="download_unknown_title">未命名影片</string>
+    <string name="download_clear_all">清空全部</string>
+    <string name="download_episode">第 %1$d 集</string>
+    <string name="download_percent">%1$d%%</string>
+    <string name="download_speed">%1$s/s</string>
+    <string name="download_state_queued">排隊中</string>
+    <string name="download_state_downloading">下載中</string>
+    <string name="download_state_paused">已暫停</string>
+    <string name="download_state_completed">已下載</string>
+    <string name="download_state_failed">下載失敗</string>
+    <string name="download_state_restarting">重試中</string>
+    <string name="download_state_removing">正在刪除</string>
+    <string name="download_action_play">點擊播放</string>
+    <string name="download_action_retry">點擊重試</string>
+    <string name="download_hint_pause">暫停</string>
+    <string name="download_hint_resume">繼續</string>
+    <string name="download_hint_play">播放</string>
+    <string name="download_hint_retry">重試</string>
+    <string name="download_hint_wait">請稍候</string>
+    <string name="download_tv_action">OK · %1$s</string>
+    <string name="download_failed_reason_unknown">未知錯誤</string>
+    <string name="download_menu_title">下載操作</string>
+    <string name="download_menu_delete">刪除</string>
+    <string name="download_menu_retry">重新下載</string>
+    <string name="download_delete_title">刪除下載</string>
+    <string name="download_delete_message">確定刪除「%1$s」及其已下載內容？</string>
+    <string name="download_clear_title">清空全部下載</string>
+    <string name="download_clear_message">確定刪除全部下載及其內容？</string>
+
 </resources>
