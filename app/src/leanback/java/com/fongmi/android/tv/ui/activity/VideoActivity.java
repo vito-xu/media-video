@@ -57,7 +57,6 @@ import com.fongmi.android.tv.event.PlayerEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.player.Players;
-import com.fongmi.android.tv.player.download.DownloadUtil;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.ui.adapter.QualityAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -311,10 +310,6 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         mBinding.control.speed.setOnClickListener(view -> onSpeed());
         mBinding.control.reset.setOnClickListener(view -> onReset());
         mBinding.control.player.setOnClickListener(view -> onChoose());
-        mBinding.control.player.setOnLongClickListener(view -> {
-            download();
-            return true;
-        });
         mBinding.control.decode.setOnClickListener(view -> onDecode());
         mBinding.control.ending.setOnClickListener(view -> onEnding());
         mBinding.control.change2.setOnClickListener(view -> onChange());
@@ -837,24 +832,6 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     private void setEnding(long ending) {
         mHistory.setEnding(ending);
         mBinding.control.ending.setText(ending == 0 ? getString(R.string.play_ed) : mPlayers.stringToTime(mHistory.getEnding()));
-    }
-
-    /**
-     * 长按「线路」按钮：把当前播放直链加入离线下载（仅 http(s)）。
-     */
-    private void download() {
-        try {
-            String url = mPlayers.getUrl();
-            if (TextUtils.isEmpty(url) || !url.startsWith("http")) {
-                Notify.show(R.string.download_unsupported);
-                return;
-            }
-            DownloadUtil.download(url);
-            Notify.show(R.string.download_added);
-        } catch (Throwable e) {
-            // 源地址类型不支持下载时避免崩溃
-            Notify.show(R.string.download_unsupported);
-        }
     }
 
     private void onChoose() {

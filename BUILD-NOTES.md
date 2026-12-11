@@ -205,7 +205,7 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 基于 media3 `DownloadManager` + `DownloadService` 实现完整离线下载（mp4 / HLS）。
 
 ### 能力
-- 播放页**长按「信息」按钮**（手机）/ **长按「线路」按钮**（TV）→ 下载当前集
+- 播放页**长按「信息」按钮**（仅手机端；TV 端不提供下载）→ 下载当前集
 - **设置 →「下载管理」** 进入管理页：实时进度、全部暂停/继续、长按删除
 - 通知栏进度（需开启 App 通知；通知被关闭时用设置入口）
 - 下载内容写入与播放共用的 SimpleCache，下载后回详情页选集播放即可命中（离线可用）
@@ -226,5 +226,5 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 | `ui/adapter/DownloadAdapter.java` | 下载列表适配器 |
 | `res/layout/activity_download.xml`、`item_download.xml` | 管理页布局 |
 | `mobile/.../fragment/SettingFragment.java` + `fragment_setting.xml` | 设置页「下载管理」入口 |
-| `mobile / leanback .../VideoActivity.java` | 长按下载入口 |
+| `mobile/.../VideoActivity.java` | 长按下载入口（仅手机） |
 | `AndroidManifest.xml` | 下载服务、Activity、权限 |
