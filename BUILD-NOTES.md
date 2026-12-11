@@ -197,3 +197,34 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 ```
 
 > 两个 APK 包名相同（`com.fongmi.android.tv`），同一设备二选一：TV 盒子装 leanback，手机装 mobile。
+
+---
+
+## 离线下载（2026-12-11）
+
+基于 media3 `DownloadManager` + `DownloadService` 实现完整离线下载（mp4 / HLS）。
+
+### 能力
+- 播放页**长按「信息」按钮**（手机）/ **长按「线路」按钮**（TV）→ 下载当前集
+- **设置 →「下载管理」** 进入管理页：实时进度、全部暂停/继续、长按删除
+- 通知栏进度（需开启 App 通知；通知被关闭时用设置入口）
+- 下载内容写入与播放共用的 SimpleCache，下载后回详情页选集播放即可命中（离线可用）
+
+### 关键实现与坑
+- **共用缓存**：DownloadManager 与播放端共用 `CacheManager` 的同一个 `SimpleCache` 实例（双开会崩溃）
+- **HLS 不能设 customCacheKey**：`DownloadRequest` 对 m3u8 传 customCacheKey 会抛 `IllegalArgumentException: customCacheKey must be null for type: 2`，仅 mp4 直链设置
+- **headers 限制**：DownloadRequest 不支持 per-request headers，仅能用 DownloadManager upstream factory 的默认 UA；需特殊 Referer 的源可能 403
+- **token 时效**：直链带短时效签名时，长视频下载可能中途失效
+- 权限：`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`；Service 声明 `foregroundServiceType="dataSync"`
+
+### 新增 / 改动文件
+| 文件 | 说明 |
+|---|---|
+| `player/download/DownloadUtil.java` | DownloadManager 单例、添加下载、列表 |
+| `player/download/FongmiDownloadService.java` | 前台下载服务 + 通知 |
+| `ui/activity/DownloadActivity.java` | 下载管理页（main 源集，双端通用） |
+| `ui/adapter/DownloadAdapter.java` | 下载列表适配器 |
+| `res/layout/activity_download.xml`、`item_download.xml` | 管理页布局 |
+| `mobile/.../fragment/SettingFragment.java` + `fragment_setting.xml` | 设置页「下载管理」入口 |
+| `mobile / leanback .../VideoActivity.java` | 长按下载入口 |
+| `AndroidManifest.xml` | 下载服务、Activity、权限 |

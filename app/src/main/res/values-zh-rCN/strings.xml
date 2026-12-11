@@ -187,4 +187,12 @@
         <item>选择字幕</item>
     </string-array>
 
+    <string name="download_channel_name">下载</string>
+    <string name="download_channel_description">视频离线下载</string>
+    <string name="download_added">已加入下载</string>
+    <string name="download_unsupported">当前地址不支持下载</string>
+    <string name="download_pause">全部暂停</string>
+    <string name="download_resume">全部继续</string>
+    <string name="download_empty">暂无下载</string>
+    <string name="download_manage">下载管理</string>
 </resources>

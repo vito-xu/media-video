@@ -63,6 +63,7 @@ import com.fongmi.android.tv.event.PlayerEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.player.Players;
+import com.fongmi.android.tv.player.download.DownloadUtil;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
@@ -313,6 +314,10 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mBinding.content.setOnLongClickListener(view -> onCopy());
         mBinding.control.cast.setOnClickListener(view -> onCast());
         mBinding.control.info.setOnClickListener(view -> onInfo());
+        mBinding.control.info.setOnLongClickListener(view -> {
+            download();
+            return true;
+        });
         mBinding.control.full.setOnClickListener(view -> onFull());
         mBinding.control.keep.setOnClickListener(view -> onKeep());
         mBinding.control.play.setOnClickListener(view -> checkPlay());
@@ -666,6 +671,25 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
 
     private void onCast() {
         CastDialog.create().history(mHistory).video(CastVideo.get(mBinding.name.getText().toString(), mPlayers.getUrl())).fm(true).show(this);
+    }
+
+    /**
+     * 长按「信息」按钮：把当前播放的直链加入离线下载（仅 http(s)）。
+     * 下载内容写入与播放共用的缓存，下载完可离线播放。
+     */
+    private void download() {
+        try {
+            String url = mPlayers.getUrl();
+            if (TextUtils.isEmpty(url) || !url.startsWith("http")) {
+                Notify.show(R.string.download_unsupported);
+                return;
+            }
+            DownloadUtil.download(url);
+            Notify.show(R.string.download_added);
+        } catch (Throwable e) {
+            // 源地址类型不支持下载时避免崩溃
+            Notify.show(R.string.download_unsupported);
+        }
     }
 
     private void onInfo() {

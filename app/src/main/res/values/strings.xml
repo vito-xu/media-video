@@ -198,4 +198,12 @@
         <item>TCP</item>
     </string-array>
 
+    <string name="download_channel_name">Downloads</string>
+    <string name="download_channel_description">Offline video downloads</string>
+    <string name="download_added">Added to download</string>
+    <string name="download_unsupported">This source does not support download</string>
+    <string name="download_pause">Pause all</string>
+    <string name="download_resume">Resume all</string>
+    <string name="download_empty">No downloads</string>
+    <string name="download_manage">Downloads</string>
 </resources>
