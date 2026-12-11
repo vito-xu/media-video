@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# 把运行期配置发布到轻量仓库 vito-xu/media-video-config（供 jsDelivr 托管）
+# 把运行期配置发布到轻量仓库 vito-xu/media-video-config
 #
 # 主仓库含 Android 工程与构建产物（>90MB），超过 jsDelivr 50MB 限制，
 # 因此只把 config.json / js / live 同步到独立轻量仓库。
+#
+# 设备统一使用 GitHub Pages 地址（固定 URL、缓存 10 分钟、更新即时）：
+#   https://vito-xu.github.io/media-video-config/config.json
+# jsDelivr 仅作备用，其分支缓存长达 12 小时且多节点不一致，不作为主地址。
 #
 # 用法: tools/publish-config.sh
 # 可选: PUB_DIR=/path/to/checkout tools/publish-config.sh
@@ -32,8 +36,11 @@ else
   git push origin main
 fi
 
-echo "==> 清理 jsDelivr 缓存"
+echo "==> 清理 jsDelivr 缓存（备用地址用；GitHub Pages 无需 purge）"
 curl -s --max-time 20 "https://purge.jsdelivr.net/gh/vito-xu/media-video-config@main/" >/dev/null || true
 
-echo "==> 完成，设备配置地址："
+echo "==> 完成，设备配置地址（GitHub Pages，统一使用这个）："
+echo "https://vito-xu.github.io/media-video-config/config.json"
+echo "    （push 后 Pages 自动构建，约 1-2 分钟生效，缓存 10 分钟）"
+echo "备用（jsDelivr，仅当 Pages 访问异常时）："
 echo "https://cdn.jsdelivr.net/gh/vito-xu/media-video-config@main/config.json"
