@@ -422,8 +422,8 @@ def _qr_png(text, border=4):
     qrcodegen = _load_qrcodegen()
     qr = qrcodegen.QrCode.encode_text(text, qrcodegen.QrCode.Ecc.MEDIUM)
     n = qr.get_size()
-    # 留 16px 边距后按整数倍缩放，保证每个模块像素对齐
-    scale = max(2, (min(_QR_W, _QR_H) - 32) // (n + border * 2))
+    # 上下各留 32px 安全区（防电视端叠加层/圆角），再按整数倍缩放
+    scale = max(2, (min(_QR_W, _QR_H) - 64) // (n + border * 2))
     side = (n + border * 2) * scale
     dark = b"\x00\x00\x00"
     light = b"\xff\xff\xff"
@@ -441,13 +441,10 @@ def _qr_png(text, border=4):
     left = (_QR_W - side) // 2
     top = (_QR_H - side) // 2
     white = light * _QR_W
+    prefix = light * left
+    suffix = light * (_QR_W - left - side)
     rows = [white] * top
-    if left == 0:
-        rows.extend(square)
-    else:
-        prefix = light * left
-        suffix = light * (_QR_W - left - side)
-        rows.extend([prefix + row + suffix for row in square])
+    rows.extend([prefix + row + suffix for row in square])
     rows.extend([white] * (_QR_H - top - side))
 
     png = _png(_QR_W, _QR_H, rows)
@@ -630,7 +627,7 @@ class Spider:
         elif state == "invalid":
             status_remark = "登录已失效"
         elif state == "error":
-            status_remark = "暂时无法连接 B 站"
+            status_remark = "暂时无法校验 B 站登录状态"
         else:
             status_remark = "未登录"
         return [
@@ -668,7 +665,7 @@ class Spider:
         elif state == "error":
             return {"list": [_vod(
                 "bili", "B站账号中心", _img_url("ok"), "已登录（未校验）",
-                "本地有凭证，但暂时连不上 B 站，无法校验状态。<br>稍后再点「检查登录状态」。"
+                "本地有凭证，但暂时无法校验 B 站登录状态。<br>稍后再点「检查登录状态」。"
             )]}
 
         session = _load_session()
