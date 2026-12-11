@@ -42,11 +42,17 @@ public class ExoUtil {
         return Util.getUserAgent(App.get(), BuildConfig.APPLICATION_ID);
     }
 
-    public static LoadControl buildLoadControl() {
+    public static LoadControl buildLoadControl(boolean live) {
         DefaultLoadControl.Builder builder = new DefaultLoadControl.Builder();
         try {
-            int buf = Setting.getBuffer();
-            builder.setBufferDurationsMs(buf, buf * 5, buf / 2, buf / 2);
+            // Setting.getBuffer() 单位是「秒」，而 setBufferDurationsMs 需要「毫秒」
+            // 原实现漏乘 1000，导致实际缓冲只有 1~10 毫秒（网络一抖就卡），这里修正。
+            int sec = Setting.getBuffer();
+            // 直播限制在 3 秒以内，避免缓冲过大导致延迟；点播用用户设置值
+            if (live) sec = Math.min(sec, 3);
+            int ms = sec * 1000;
+            // minBufferMs, maxBufferMs, 起播缓冲, 重缓冲后恢复所需缓冲
+            builder.setBufferDurationsMs(ms, ms * 5, ms / 2, ms / 2);
         } catch (Throwable ignored) {
         }
         return builder.build();
@@ -62,8 +68,9 @@ public class ExoUtil {
         return new DefaultRenderersFactory(App.get()).setEnableDecoderFallback(true).setExtensionRendererMode(renderMode);
     }
 
-    public static MediaSource.Factory buildMediaSourceFactory() {
-        return new MediaSourceFactory();
+    public static MediaSource.Factory buildMediaSourceFactory(boolean cache) {
+        // cache=true 时开启「边播边写」磁盘缓存（点播）；直播传 false，只读不落盘
+        return new MediaSourceFactory(cache);
     }
 
     public static CaptionStyleCompat getCaptionStyle() {

@@ -539,6 +539,20 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         setQualityVisible(result.getUrl().isMulti());
         mBinding.swipeLayout.setRefreshing(false);
         mQualityAdapter.addAll(result);
+        preloadNext(result);
+    }
+
+    /**
+     * 当前集开始播放后，后台预热「下一集」的开头，换集时更顺畅。
+     * getNext() 在已是最后一集时会返回当前集本身（isActivated=true），据此跳过。
+     */
+    private void preloadNext(Result result) {
+        try {
+            Episode next = mEpisodeAdapter.getNext();
+            if (next == null || next.isActivated()) return;
+            mPlayers.preload(next.getUrl(), result.getHeaders());
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

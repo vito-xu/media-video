@@ -122,7 +122,8 @@ public class Setting {
     }
 
     public static int getBuffer() {
-        return Math.min(Math.max(Prefers.getInt("buffer"), 1), 10);
+        // 单位：秒。默认 5 秒（原来未设置时返回 0 会被夹成 1，缓冲过小易卡顿）
+        return Math.min(Math.max(Prefers.getInt("buffer", 5), 1), 10);
     }
 
     public static void putBuffer(int buffer) {

@@ -5,7 +5,10 @@ import static androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDER
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
@@ -21,6 +24,10 @@ import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm;
 import androidx.media3.exoplayer.util.EventLogger;
@@ -41,6 +48,7 @@ import com.fongmi.android.tv.event.PlayerEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.ParseCallback;
 import com.fongmi.android.tv.impl.SessionCallback;
+import com.fongmi.android.tv.player.exo.CacheManager;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.utils.FileUtil;
@@ -48,6 +56,7 @@ import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.fongmi.android.tv.utils.Util;
+import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Path;
 import com.google.common.net.HttpHeaders;
 import com.orhanobut.logger.Logger;
@@ -63,6 +72,9 @@ import java.util.Map;
 public class Players implements Player.Listener, ParseCallback {
 
     private static final String TAG = Players.class.getSimpleName();
+
+    // 预加载下一集时最多读取的字节数（约 8MB，约等于 1080p 十几秒的数据量）
+    private static final long PRELOAD_BYTES = 8L * 1024 * 1024;
 
     public static final int SOFT = 0;
     public static final int HARD = 1;
@@ -84,11 +96,20 @@ public class Players implements Player.Listener, ParseCallback {
     private long position;
     private int decode;
     private int retry;
+    private boolean live;
 
     public static Players create(Activity activity) {
         Players player = new Players(activity);
         Server.get().setPlayer(player);
         return player;
+    }
+
+    /**
+     * 标记为直播播放器：缓冲限制更小（低延迟），且不写磁盘缓存（无限流会写爆存储）。
+     */
+    public Players live() {
+        live = true;
+        return this;
     }
 
     private Players(Activity activity) {
@@ -115,7 +136,7 @@ public class Players implements Player.Listener, ParseCallback {
     }
 
     private void initExo(PlayerView exo) {
-        exoPlayer = new ExoPlayer.Builder(App.get()).setLoadControl(ExoUtil.buildLoadControl()).setTrackSelector(ExoUtil.buildTrackSelector()).setRenderersFactory(ExoUtil.buildRenderersFactory(isHard() ? EXTENSION_RENDERER_MODE_ON : EXTENSION_RENDERER_MODE_PREFER)).setMediaSourceFactory(ExoUtil.buildMediaSourceFactory()).build();
+        exoPlayer = new ExoPlayer.Builder(App.get()).setLoadControl(ExoUtil.buildLoadControl(live)).setTrackSelector(ExoUtil.buildTrackSelector()).setRenderersFactory(ExoUtil.buildRenderersFactory(isHard() ? EXTENSION_RENDERER_MODE_ON : EXTENSION_RENDERER_MODE_PREFER)).setMediaSourceFactory(ExoUtil.buildMediaSourceFactory(!live)).build();
         exoPlayer.setAudioAttributes(AudioAttributes.DEFAULT, true);
         exoPlayer.addAnalyticsListener(new EventLogger());
         exoPlayer.setHandleAudioBecomingNoisy(true);
@@ -296,6 +317,50 @@ public class Players implements Player.Listener, ParseCallback {
         long time = getDuration();
         if (time < 0) time = 0;
         return stringToTime(time);
+    }
+
+    /**
+     * 预热下一集：后台把目标 URL 的前若干字节读进磁盘缓存（CacheDataSource 会顺带写入），
+     * 等换到该集时可直接命中缓存，减少等待。仅点播、仅 WiFi、仅 http(s) 直链生效。
+     */
+    public void preload(String url, Map<String, String> headers) {
+        if (TextUtils.isEmpty(url) || !url.startsWith("http") || !isWifi()) return;
+        final Map<String, String> h = headers == null ? new HashMap<>() : new HashMap<>(headers);
+        App.execute(() -> {
+            DataSource dataSource = null;
+            try {
+                // 缓存 key 规则与 MediaSourceFactory.setCacheKey 保持一致：去掉时效 query
+                String key = url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
+                DataSpec spec = new DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(PRELOAD_BYTES).build();
+                OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(OkHttp.client()).setDefaultRequestProperties(h);
+                CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(http).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+                dataSource = factory.createDataSource();
+                dataSource.open(spec);
+                byte[] buffer = new byte[16 * 1024];
+                long total = 0;
+                while (total < PRELOAD_BYTES) {
+                    int read = dataSource.read(buffer, 0, buffer.length);
+                    if (read == C.RESULT_END_OF_INPUT) break;
+                    total += read;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (dataSource != null) try {
+                    dataSource.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private boolean isWifi() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) App.get().getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkInfo info = cm.getActiveNetworkInfo();
+            return info != null && info.isConnected() && info.getType() == ConnectivityManager.TYPE_WIFI;
+        } catch (Throwable e) {
+            return false;
+        }
     }
 
     public void seekTo(int time) {

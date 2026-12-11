@@ -95,7 +95,7 @@ public class HomeActivity extends BaseActivity implements CustomTitleView.Listen
 
     @Override
     protected void initView() {
-        DLNARendererService.Companion.start(this, R.drawable.ic_logo);
+        DLNARendererService.Companion.startService(this);
         mClock = Clock.create(mBinding.clock).format("MM/dd HH:mm:ss");
         mBinding.progressLayout.showProgress();
         Updater.get().release().start(this);

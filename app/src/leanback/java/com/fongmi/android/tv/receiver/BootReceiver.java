@@ -45,7 +45,7 @@ public class BootReceiver extends BroadcastReceiver {
 
         private void doJob() {
             LiveConfig.get().init().load();
-            DLNARendererService.Companion.start(App.get(), R.drawable.ic_logo);
+            DLNARendererService.Companion.startService(App.get());
             ((ConnectivityManager) App.get().getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(this);
         }
     }

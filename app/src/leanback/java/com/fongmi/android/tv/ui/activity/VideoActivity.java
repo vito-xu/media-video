@@ -523,6 +523,22 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         mBinding.control.parse.setVisibility(isUseParse() ? View.VISIBLE : View.GONE);
         setQualityVisible(result.getUrl().isMulti());
         mQualityAdapter.addAll(result);
+        preloadNext(result);
+    }
+
+    /**
+     * 当前集开始播放后，后台预热「下一集」开头。下一集方向跟随倒序播放设置（isRevPlay）。
+     */
+    private void preloadNext(Result result) {
+        try {
+            int pos = getEpisodePosition();
+            int next = pos + (mHistory.isRevPlay() ? -1 : 1);
+            if (next < 0 || next >= mEpisodeAdapter.size()) return;
+            Episode item = (Episode) mEpisodeAdapter.get(next);
+            if (item == null || item.isActivated()) return;
+            mPlayers.preload(item.getUrl(), result.getHeaders());
+        } catch (Throwable ignored) {
+        }
     }
 
     private void setFlagActivated(Flag item) {

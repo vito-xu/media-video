@@ -132,3 +132,68 @@ env -u HTTP_PROXY -u HTTPS_PROXY python3 ysp-live.py 8767 --data-dir ./data --no
 
 结论：**H.264/AAC 的常规播放、JS 爬虫源、迅雷/组播能力都在**；缺 Python 源支持与部分特殊音频解码。
 如需完整版，还需从 `FongMi/media` 编译该仓库 1.5.x 时期的 `decoder-ffmpeg/av1/iamf`（当前公开分支已到 3.11，版本不匹配）。
+
+---
+
+## 播放优化（2026-12-11）
+
+针对「播放偶尔卡顿」做的三项改造，并顺手修复了 leanback（TV 版）原本编不过的问题。
+
+### 1. 修复缓冲时间单位（卡顿主因）
+
+- 现象：设置里「缓冲时间」滑块是 `1~10`（本意为**秒**），但 `ExoUtil.buildLoadControl()` 直接把它当**毫秒**传给 `setBufferDurationsMs(1, 5, 0, 0)`，实际缓冲只有 **1~10 毫秒**（ExoPlayer 官方默认是 50000ms），网络一抖动就 `BUFFERING`。
+- 修复：
+  - `ExoUtil.buildLoadControl(boolean live)`：`buf × 1000` 转毫秒；直播额外限制 ≤3 秒（低延迟），点播用用户设置值。
+  - `Setting.getBuffer()`：默认值 `0`（会被夹成 1）改为 `5` 秒。
+
+### 2. 开启「边播边缓存」
+
+- 原实现 `MediaSourceFactory` 的 `setCacheWriteDataSinkFactory(null)` 表示**只读**，缓存永远不写盘（实测 `cache/exo` 仅 4KB）。
+- 修复：
+  - `CacheManager`：`NoOpCacheEvictor` → `LeastRecentlyUsedCacheEvictor(2GB)`，超限自动淘汰最久未用，避免占满存储。
+  - `MediaSourceFactory(boolean cache)`：点播保留写 sink（边播边存），直播设 `null` 仅读（无限流不写爆盘）。
+  - 直链常带时效 token（`?sign=...`），用 `setCustomCacheKey` 去掉 query 作为稳定缓存 key，避免每次 URL 不同导致永远命不中。
+- 实测：点播播放后 `cache/exo` 从 0 持续增长到 17MB+，回看/拖动走本地缓存。
+
+### 3. 预加载下一集
+
+- `Players.preload(url, headers)`：后台用 `CacheDataSource` 读取目标地址前 **8MB** 写入缓存；仅 **WiFi + http(s) 直链**生效，避免移动流量偷跑。
+- `VideoActivity`（mobile + leanback）：当前集开始播放后预热下一集；leanback 方向跟随 `isRevPlay`（倒序播放）。末集自动跳过。
+- 局限：对 **mp4 直链** 换集提升明显；对 **m3u8** 主要缓存列表，分片仍现拉，收益有限但无害。
+
+### 4. 修复 leanback 编译阻塞（DLNA）
+
+leanback 版此前**无法编译**，`DLNARendererService.Companion.start(ctx, icon)` 调用了不存在的 API。该 AAR 实际提供的是 `startService(Context)`：
+
+| 文件 | 原代码 | 改为 |
+|---|---|---|
+| `leanback/.../HomeActivity.java` | `DLNARendererService.Companion.start(this, R.drawable.ic_logo)` | `...startService(this)` |
+| `leanback/.../receiver/BootReceiver.java` | `...start(App.get(), R.drawable.ic_logo)` | `...startService(App.get())` |
+
+### 涉及文件清单
+
+| 文件 | 改动 |
+|---|---|
+| `app/.../Setting.java` | `getBuffer()` 默认 5 秒 |
+| `app/.../player/exo/ExoUtil.java` | 缓冲秒→毫秒；直播小缓冲；媒体源缓存开关 |
+| `app/.../player/exo/CacheManager.java` | LRU 2GB 淘汰器 |
+| `app/.../player/exo/MediaSourceFactory.java` | 点播写/直播只读；custom cache key |
+| `app/.../player/Players.java` | `live()` 标记；`preload()` 预加载 |
+| `mobile/.../VideoActivity.java` | 开播触发下一集预加载 |
+| `leanback/.../VideoActivity.java` | 同上（跟随 `isRevPlay`） |
+| `mobile|leanback/.../LiveActivity.java` | `Players.create(this).live()` |
+| `leanback/.../HomeActivity.java`、`receiver/BootReceiver.java` | DLNA `startService` 修复 |
+
+### 构建命令（两个 flavor 产物不同）
+
+```bash
+JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
+  ~/gradle/gradle-8.9/bin/gradle assembleMobileJavaArm64_v8aDebug --no-daemon
+# 手机版: app/build/outputs/apk/mobileJavaArm64_v8a/debug/mobile-java-arm64_v8a.apk
+
+JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
+  ~/gradle/gradle-8.9/bin/gradle assembleLeanbackJavaArm64_v8aDebug --no-daemon
+# TV 版: app/build/outputs/apk/leanbackJavaArm64_v8a/debug/leanback-java-arm64_v8a.apk
+```
+
+> 两个 APK 包名相同（`com.fongmi.android.tv`），同一设备二选一：TV 盒子装 leanback，手机装 mobile。

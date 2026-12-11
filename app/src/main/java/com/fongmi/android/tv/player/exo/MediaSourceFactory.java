@@ -30,11 +30,13 @@ import java.util.Map;
 public class MediaSourceFactory implements MediaSource.Factory {
 
     private final DefaultMediaSourceFactory defaultMediaSourceFactory;
+    private final boolean cache;
     private HttpDataSource.Factory httpDataSourceFactory;
     private DataSource.Factory dataSourceFactory;
     private ExtractorsFactory extractorsFactory;
 
-    public MediaSourceFactory() {
+    public MediaSourceFactory(boolean cache) {
+        this.cache = cache;
         defaultMediaSourceFactory = new DefaultMediaSourceFactory(getDataSourceFactory(), getExtractorsFactory());
     }
 
@@ -59,11 +61,25 @@ public class MediaSourceFactory implements MediaSource.Factory {
     @NonNull
     @Override
     public MediaSource createMediaSource(@NonNull MediaItem mediaItem) {
-        if (mediaItem.mediaId.contains("***") && mediaItem.mediaId.contains("|||")) {
-            return createConcatenatingMediaSource(setHeader(mediaItem));
+        MediaItem item = setCacheKey(mediaItem);
+        if (item.mediaId.contains("***") && item.mediaId.contains("|||")) {
+            return createConcatenatingMediaSource(setHeader(item));
         } else {
-            return defaultMediaSourceFactory.createMediaSource(setHeader(mediaItem));
+            return defaultMediaSourceFactory.createMediaSource(setHeader(item));
         }
+    }
+
+    /**
+     * 采集站直链常带时效 token（如 ?sign=xxx&t=xxx），同一视频每次 URL 不同，
+     * 直接按 URL 缓存会导致永远命不中。这里去掉 query 作为稳定的缓存 key。
+     * 仅点播开启缓存时才设置，直播不落盘无需处理。
+     */
+    private MediaItem setCacheKey(MediaItem mediaItem) {
+        if (!cache) return mediaItem;
+        String key = mediaItem.mediaId;
+        int q = key.indexOf('?');
+        if (q <= 0) return mediaItem;
+        return mediaItem.buildUpon().setCustomCacheKey(key.substring(0, q)).build();
     }
 
     private MediaItem setHeader(MediaItem mediaItem) {
@@ -88,12 +104,16 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     private DataSource.Factory getDataSourceFactory() {
-        if (dataSourceFactory == null) dataSourceFactory = buildReadOnlyCacheDataSource(new DefaultDataSource.Factory(App.get(), getHttpDataSourceFactory()));
+        if (dataSourceFactory == null) dataSourceFactory = buildCacheDataSource(new DefaultDataSource.Factory(App.get(), getHttpDataSourceFactory()));
         return dataSourceFactory;
     }
 
-    private CacheDataSource.Factory buildReadOnlyCacheDataSource(DataSource.Factory upstreamFactory) {
-        return new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(upstreamFactory).setCacheWriteDataSinkFactory(null).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+    private CacheDataSource.Factory buildCacheDataSource(DataSource.Factory upstreamFactory) {
+        CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(upstreamFactory).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+        // 关键：原来恒为 null 表示「只读」，缓存永远不写入。
+        // 点播保持默认写 sink（边播边存），直播设为 null 仅读，避免无限流写爆存储。
+        if (!cache) factory.setCacheWriteDataSinkFactory(null);
+        return factory;
     }
 
     private HttpDataSource.Factory getHttpDataSourceFactory() {
