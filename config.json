@@ -1,5 +1,5 @@
 {
-  "notice": "资源更新 2026-12-11 · 15 个站点（7 采集源 + 8 JS 源）",
+  "notice": "资源更新 2026-12-11 · 16 个站点（7 采集源 + 8 JS 源 + 账号中心）",
   "sites": [
     {
       "key": "changzhang",
@@ -168,6 +168,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
+    },
+    {
+      "key": "account",
+      "name": "账号中心",
+      "type": 3,
+      "api": "./py/account.py",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filterable": 0
     }
   ],
   "ads": [

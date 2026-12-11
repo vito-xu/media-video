@@ -22,9 +22,11 @@ if [ ! -d "$PUB/.git" ]; then
   git clone "$REPO" "$PUB"
 fi
 
-mkdir -p "$PUB/js" "$PUB/live"
+mkdir -p "$PUB/js" "$PUB/live" "$PUB/py"
 rsync -a --delete "$ROOT/js/" "$PUB/js/"
 rsync -a --delete "$ROOT/live/" "$PUB/live/"
+# 账号中心等 py 爬虫与依赖一起发布（相对 api 地址 .py，依赖由 getDependence 下载）
+rsync -a --delete "$ROOT/py/" "$PUB/py/"
 cp "$ROOT/config.json" "$PUB/config.json"
 
 cd "$PUB"
