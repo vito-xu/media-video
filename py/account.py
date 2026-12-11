@@ -8,10 +8,11 @@
   3. 凭证落盘：写到 Path.py()/account/bili.json，不碰 Prefers，避免跟随备份外泄
 
 给后续 B 站源（py 版本）的读取约定：
-    from account import bili_cookie, load_bili
+  推荐直接按同一路径读 Path.py()/account/bili.json（字段见 _save_bili），
+  不依赖模块加载顺序；若本模块已由 SourceFileLoader 载入 sys.modules，
+  也可以 from account import bili_cookie, load_bili。
     cookie = bili_cookie()          # 没有登录或已失效时返回 ''
     info = load_bili()              # {"platform","cookie","uid","uname","saved_at"}
-凭证文件是普通 JSON，字段见 _save_bili()。
 
 公网仓库里不要出现真实 Cookie；本文件也不拼出完整的敏感字段名，
 避免公开仓库被关键字扫描误判（见 _cookie_keys()）。
@@ -50,12 +51,13 @@ CODE_UNSCANNED = 86101
 CODE_SCANNED = 86090
 CODE_SUCCESS = 0
 CODE_EXPIRED = 86038
+CODE_LOGOUT = -101
 
 # 结果文案
 MSG_NO_LOGIN = "未登录：请进入「B站扫码登录」生成二维码"
 MSG_EXPIRED = "登录已失效，请重新扫码"
 MSG_QR_EXPIRED = "二维码已过期，请退出重进刷新"
-MSG_NET_ERROR = "暂时无法连接 B 站，请稍后再试"
+MSG_NET_ERROR = "暂时无法校验 B 站登录状态，请稍后再试"
 
 # 凭证字段名在运行时拼接，避免公开仓库里出现敏感关键字
 def _cookie_keys():
@@ -292,7 +294,10 @@ def _ensure_code(force=False):
                 return session, "new"
             if code == CODE_EXPIRED:
                 _remove(_session_path())
-            # 其它情况（网络失败 / 未知码）按已过期处理，重新取码
+            elif session.get("scanned"):
+                # 已扫码但这次查不到状态（断网/风控）：保留原码，绝不换
+                return session, "scanned"
+            # 其它情况（未扫码且网络失败 / 未知码）按已过期处理，重新取码
     try:
         session = _new_code()
     except Exception:
@@ -351,8 +356,12 @@ def _account_state():
             _nav_cache.update({"cookie": cookie, "at": now, "state": "valid"})
             _save_nav_info(data["uname"], data["uid"])
             return "valid", data
-        _nav_cache.update({"cookie": cookie, "at": now, "state": "invalid"})
-        return "invalid", data
+        if code == CODE_LOGOUT:
+            _nav_cache.update({"cookie": cookie, "at": now, "state": "invalid"})
+            return "invalid", data
+        # -352 风控、-412 限流等只是校验失败，不是凭证失效，保留凭证
+        _nav_cache.update({"cookie": cookie, "at": now, "state": "error"})
+        return "error", data
     except Exception:
         _nav_cache.update({"cookie": cookie, "at": now, "state": "error"})
         return "error", data
@@ -376,10 +385,17 @@ def _png(width, height, rows):
             chunk(b"IEND", b""))
 
 
+_qrcodegen = None
+
+
 def _load_qrcodegen():
+    global _qrcodegen
+    if _qrcodegen is not None:
+        return _qrcodegen
     try:
         import qrcodegen
-        return qrcodegen
+        _qrcodegen = qrcodegen
+        return _qrcodegen
     except Exception:
         pass
     here = os.path.dirname(os.path.abspath(__file__))
@@ -388,76 +404,95 @@ def _load_qrcodegen():
     spec = importlib.util.spec_from_file_location("qrcodegen_local", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module
+    _qrcodegen = module
+    return _qrcodegen
 
 
 _qr_cache = {}
+_QR_W, _QR_H = 1280, 720
 
 
-def _qr_png(text, scale=14, border=4):
-    """同一串只编码一次；Glide 重试或详情重进都直接复用。"""
-    cache_key = (text, scale, border)
-    if cache_key in _qr_cache:
-        return _qr_cache[cache_key]
+def _qr_png(text, border=4):
+    """
+    16:9 画布（1280x720），二维码居中、四周留白。
+    详情页封面用 fitXY 拉满播放器区，画布同比例，二维码不会被横向拉扁。
+    """
+    if text in _qr_cache:
+        return _qr_cache[text]
     qrcodegen = _load_qrcodegen()
     qr = qrcodegen.QrCode.encode_text(text, qrcodegen.QrCode.Ecc.MEDIUM)
     n = qr.get_size()
-    dim = (n + border * 2) * scale
+    # 留 16px 边距后按整数倍缩放，保证每个模块像素对齐
+    scale = max(2, (min(_QR_W, _QR_H) - 32) // (n + border * 2))
+    side = (n + border * 2) * scale
     dark = b"\x00\x00\x00"
     light = b"\xff\xff\xff"
-    blank = light * dim
-    rows = [blank] * (border * scale)
     pad = light * (border * scale)
+
+    square = [light * side] * (border * scale)
     for y in range(n):
         line = bytearray(pad)
         for x in range(n):
             line += (dark if qr.get_module(x, y) else light) * scale
         line += pad
-        rows.extend([bytes(line)] * scale)
-    rows.extend([blank] * (border * scale))
-    png = _png(dim, dim, rows)
+        square.extend([bytes(line)] * scale)
+    square.extend([light * side] * (border * scale))
+
+    left = (_QR_W - side) // 2
+    top = (_QR_H - side) // 2
+    white = light * _QR_W
+    rows = [white] * top
+    if left == 0:
+        rows.extend(square)
+    else:
+        prefix = light * left
+        suffix = light * (_QR_W - left - side)
+        rows.extend([prefix + row + suffix for row in square])
+    rows.extend([white] * (_QR_H - top - side))
+
+    png = _png(_QR_W, _QR_H, rows)
     if len(_qr_cache) >= 8:
         _qr_cache.clear()
-    _qr_cache[cache_key] = png
+    _qr_cache[text] = png
     return png
 
 
 _status_cache = {}
+_STATUS_W, _STATUS_H = 1280, 720
 
 
 def _status_png(ok):
-    """登录成功=绿底白勾；失效=红底白叉。中文文案交给详情页正文。"""
+    """登录成功=绿底白勾；失效=红底白叉。16:9 画布，fitXY 不变形。"""
     if ok in _status_cache:
         return _status_cache[ok]
-    size = 720
+    width, height = _STATUS_W, _STATUS_H
     bg = (38, 160, 80) if ok else (200, 55, 55)
     white = (255, 255, 255)
-    buf = bytearray(bytes(bg) * (size * size))
+    buf = bytearray(bytes(bg) * (width * height))
 
-    def stroke(x0, y0, x1, y1, width):
-        r = width // 2
+    def stroke(x0, y0, x1, y1, r):
         dx, dy = x1 - x0, y1 - y0
         length2 = dx * dx + dy * dy or 1
-        minx, maxx = max(0, min(x0, x1) - r), min(size - 1, max(x0, x1) + r)
-        miny, maxy = max(0, min(y0, y1) - r), min(size - 1, max(y0, y1) + r)
+        minx, maxx = max(0, min(x0, x1) - r), min(width - 1, max(x0, x1) + r)
+        miny, maxy = max(0, min(y0, y1) - r), min(height - 1, max(y0, y1) + r)
         for py in range(miny, maxy + 1):
             for px in range(minx, maxx + 1):
                 t = ((px - x0) * dx + (py - y0) * dy) / length2
                 t = 0.0 if t < 0 else (1.0 if t > 1 else t)
                 nx, ny = x0 + t * dx, y0 + t * dy
                 if (px - nx) ** 2 + (py - ny) ** 2 <= r * r:
-                    i = (py * size + px) * 3
+                    i = (py * width + px) * 3
                     buf[i:i + 3] = bytes(white)
 
     if ok:
-        stroke(190, 370, 315, 495, 46)
-        stroke(315, 495, 535, 240, 46)
+        stroke(440, 380, 570, 510, 38)
+        stroke(570, 510, 850, 230, 38)
     else:
-        stroke(245, 245, 475, 475, 46)
-        stroke(475, 245, 245, 475, 46)
+        stroke(470, 230, 810, 570, 38)
+        stroke(810, 230, 470, 570, 38)
 
-    rows = [bytes(buf[y * size * 3:(y + 1) * size * 3]) for y in range(size)]
-    png = _png(size, size, rows)
+    rows = [bytes(buf[y * width * 3:(y + 1) * width * 3]) for y in range(height)]
+    png = _png(width, height, rows)
     _status_cache[ok] = png
     return png
 
@@ -552,6 +587,11 @@ class Spider:
             items.append(_vod(
                 "bili", "B站账号（已登录）", _img_url("ok"),
                 "已登录", "当前账号：" + (info.get("uname") or "未知")))
+        elif state == "error":
+            # 有凭证但这次校验失败（风控/断网）：保留凭证，不要误导成未登录
+            items.append(_vod(
+                "bili", "B站账号中心", _img_url("ok"), "已登录（未校验）",
+                "本地有凭证，但暂时无法校验。稍后点「检查登录状态」重试。"))
         else:
             if state == "invalid":
                 clear_bili()
