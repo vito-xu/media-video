@@ -175,6 +175,67 @@ function playPageUrl(vodId, nid) {
   return HOST + '/vod/play/' + vodId + '/sid/' + nid;
 }
 
+// ==================== 站点筛选（2026-12-13 从各分类页拾取；站点改版需同步） ====================
+// 格式: [API 参数名, 显示名, 取值]；取值为字符串时 n=v，为 [值,名称] 时按数组取值
+const FILTER_DATA = {
+  '1': [
+    ['v_class', '类型', ['喜剧', '动作', '爱情', '科幻', '悬疑', '奇幻', '恐怖', '剧情', '犯罪', '动画', '惊悚', '战争', '冒险', '灾难', '伦理', '其他']],
+    ['area', '地区', ['中国大陆', '中国香港', '中国台湾', '美国', '日本', '韩国', '印度', '泰国', '英国', '法国', '其他']],
+    ['year', '年份', ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016', '2015', '2014', '2013', '2012', '2011', '2010', '2009~2000']],
+    ['lang', '语言', ['国语', '英语', '粤语', '韩语', '日语', '其他']],
+  ],
+  '2': [
+    ['type', '子分类', [['14', '国产剧'], ['15', '欧美剧'], ['16', '港台剧'], ['62', '日韩剧'], ['68', '其他剧']]],
+    ['v_class', '类型', ['古装', '战争', '喜剧', '家庭', '犯罪', '动作', '奇幻', '剧情', '历史', '短片', '其他']],
+    ['area', '地区', ['中国大陆', '中国香港', '中国台湾', '日本', '韩国', '美国', '泰国', '其他']],
+    ['year', '年份', ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016', '2015', '2014', '2013', '2012', '2011', '2010']],
+    ['lang', '语言', ['国语', '英语', '粤语', '韩语', '日语', '泰语', '其他']],
+  ],
+  '3': [
+    ['type', '子分类', [['69', '国产综艺'], ['70', '港台综艺'], ['72', '日韩综艺'], ['73', '欧美综艺']]],
+    ['v_class', '类型', ['真人秀', '音乐', '脱口秀']],
+    ['area', '地区', ['中国大陆', '中国香港', '中国台湾', '日本', '韩国', '美国', '其他']],
+    ['year', '年份', ['2026', '2025', '2024', '2023', '2022', '2021', '2020']],
+    ['lang', '语言', ['国语', '英语', '粤语', '韩语', '日语', '其他']],
+  ],
+  '4': [
+    ['type', '子分类', [['75', '国产动漫'], ['76', '日韩动漫'], ['77', '欧美动漫']]],
+    ['v_class', '类型', ['喜剧', '科幻', '热血', '冒险', '动作', '运动', '战争', '动画']],
+    ['area', '地区', ['中国大陆', '日本', '美国', '其他']],
+    ['year', '年份', ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016', '2015', '2014', '2013', '2012', '2011', '2010']],
+    ['lang', '语言', ['国语', '英语', '日语', '其他']],
+  ],
+  '88': [
+    ['type', '子分类', [['100', '喜剧'], ['99', '奇幻'], ['98', '惊悚'], ['97', '悬疑'], ['96', '古装'], ['94', '剧情'], ['95', '爱情']]],
+    ['v_class', '类型', ['逆袭', '甜宠', '虐恋', '穿越', '重生', '剧情', '科幻', '武侠', '爱情', '动作', '战争', '冒险', '其他']],
+    ['year', '年份', ['2026', '2025', '2024', '2023', '2022', '2021', '2020', '更早']],
+  ],
+};
+
+const SORT_VALUES = [['1', '最新'], ['3', '人气'], ['4', '评分']];
+
+function buildFilters(tid) {
+  const spec = FILTER_DATA[String(tid)];
+  if (!spec) return [];
+  const out = [];
+  for (let i = 0; i < spec.length; i++) {
+    const key = spec[i][0];
+    const name = spec[i][1];
+    const values = spec[i][2];
+    const list = [{ n: '全部', v: '' }];
+    for (let j = 0; j < values.length; j++) {
+      const v = values[j];
+      if (Object.prototype.toString.call(v) === '[object Array]') list.push({ n: v[1], v: v[0] });
+      else list.push({ n: v, v: v });
+    }
+    out.push({ key: key, name: name, init: '', value: list });
+  }
+  const sort = [{ n: '默认', v: '' }];
+  for (let i = 0; i < SORT_VALUES.length; i++) sort.push({ n: SORT_VALUES[i][1], v: SORT_VALUES[i][0] });
+  out.push({ key: 'sort', name: '排序', init: '', value: sort });
+  return out;
+}
+
 // ==================== Spider ====================
 
 const spider = {
@@ -183,20 +244,34 @@ const spider = {
   home() {
     const d = apiGet('get/filer/type', {});
     const classes = [];
+    const filters = {};
     const list = (d && d.data) || [];
     for (const item of list) {
-      if (item && item.typeId) classes.push({ type_id: String(item.typeId), type_name: item.typeName || '' });
+      if (item && item.typeId) {
+        const tid = String(item.typeId);
+        classes.push({ type_id: tid, type_name: item.typeName || '' });
+        filters[tid] = buildFilters(tid);
+      }
     }
-    return JSON.stringify({ class: classes });
+    return JSON.stringify({ class: classes, filters: filters });
   },
 
   homeVod() {
     return this.category('2', '1');
   },
 
-  category(tid, pg) {
+  category(tid, pg, filter, extend) {
     const page = Number(pg || 1);
-    const d = apiGet('video/list', { type1: tid, pageNum: String(page), pageSize: '24' });
+    const ext = extend || {};
+    const params = { type1: tid, pageNum: String(page), pageSize: '24' };
+    // 站点筛选（参数名取自站点前端 chunk：area/lang/year/v_class/sort）
+    if (ext.v_class) params.v_class = ext.v_class;
+    if (ext.area) params.area = ext.area;
+    if (ext.year) params.year = ext.year;
+    if (ext.lang) params.lang = ext.lang;
+    if (ext.sort) params.sort = ext.sort;
+    if (ext.sortBy) params.sortBy = ext.sortBy;
+    const d = apiGet('video/list', params);
     const data = (d && d.data) || {};
     const list = [];
     for (const v of data.list || []) {

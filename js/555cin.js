@@ -19,6 +19,11 @@
  */
 
 const HOST = 'https://555cin.vip';
+// 「福利」分类挂在独立域名上（路径结构与主站一致，站点自带分类，不做内容过滤）
+const HOST_EXT = 'https://555kp29.com';
+const EXT_HOSTS = { '124': HOST_EXT };
+// 解析相对链接时使用的基础域名（随当前分类/详情页切换）
+let BASE = HOST;
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   'Accept-Language': 'zh-CN,zh;q=0.9,zh-TW;q=0.8,en;q=0.7',
@@ -61,7 +66,7 @@ function decode(value) {
 function abs(url) {
   if (!url) return '';
   if (url.indexOf('//') === 0) return 'https:' + url;
-  if (url.indexOf('/') === 0) return HOST + url;
+  if (url.indexOf('/') === 0) return BASE + url;
   return url;
 }
 
@@ -171,7 +176,7 @@ function buildShowUrl(tid, page, ext) {
     if (slot === 'page') parts.push(Number(page) > 1 ? String(page) : '');
     else parts.push(e[slot] ? String(e[slot]) : '');
   }
-  return HOST + '/vodshow/' + tid + '-' + parts.join('-') + '.html';
+  return (EXT_HOSTS[String(tid)] || HOST) + '/vodshow/' + tid + '-' + parts.join('-') + '.html';
 }
 
 /**
@@ -203,7 +208,12 @@ function parsePageCount(html, tid, page, size) {
     if (total) max = Math.max(max, Number(total[1]));
     const re = new RegExp('<a[^>]*href="\\/vodshow\\/' + tid + '[^"]*"[^>]*>\\s*(\\d{1,4})\\s*<\\/a>', 'g');
     let m;
-    while ((m = re.exec(html)) !== null) max = Math.max(max, Number(m[1]));
+    while ((m = re.exec(html)) !== null) {
+      const n = Number(m[1]);
+      // 年份筛选（1950-2100）不是页码，跳过
+      if (n >= 1900 && n <= 2100) continue;
+      max = Math.max(max, n);
+    }
   }
   if (max > page) return max;
   // 分页块抓不到时：满页就认为还有下一页（宁可多请求一次，也不要提前锁死）
@@ -251,6 +261,7 @@ function buildFilters(classValues) {
 const CLASSES = [
   { type_id: '1', type_name: '电影' },
   { type_id: '2', type_name: '连续剧' },
+  { type_id: '124', type_name: '福利' },
   { type_id: '126', type_name: '短剧' },
   { type_id: '4', type_name: '动漫' },
   { type_id: '3', type_name: '综艺纪录' },
@@ -280,12 +291,14 @@ const spider = {
     const page = Number(pg || 1);
     const typeId = String(tid || '1');
     const ext = extend || null;
+    // 「福利」等分类在独立域名，切换 BASE 保证相对链接解析正确
+    BASE = EXT_HOSTS[typeId] || HOST;
 
     const key = typeId;
     let url = buildShowUrl(typeId, page, ext);
     console.log('[555cin] category ' + url);
     // 第 2 页起优先用页内反推出的模板（自校正，防止路由段位记错）
-    if (page > 1 && this.pageTpl[key]) url = HOST + this.pageTpl[key].replace('{page}', String(page));
+    if (page > 1 && this.pageTpl[key]) url = BASE + this.pageTpl[key].replace('{page}', String(page));
 
     const html = request(url);
 
@@ -311,6 +324,8 @@ const spider = {
 
   detail(id) {
     const pageUrl = abs(id);
+    // 详情可能来自独立域名（福利分类），切换 BASE 供播放链接解析
+    BASE = pageUrl.indexOf('555kp29.com') !== -1 ? HOST_EXT : HOST;
     const html = request(pageUrl);
     if (!html) return JSON.stringify({ list: [] });
 

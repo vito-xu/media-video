@@ -10,8 +10,10 @@
 >   打包进 `assets/live/cn.m3u`，首次安装即出现「直播」入口，离线可读
 > - 编译步骤与全部改动见 [BUILD-NOTES.md](BUILD-NOTES.md)
 > - **配置托管**：运行期配置已拆分到轻量仓库 [media-video-config](https://github.com/vito-xu/media-video-config)，
->   设备地址 `https://cdn.jsdelivr.net/gh/vito-xu/media-video-config@main/config.json`
->   （主仓库含构建产物 >90MB，超过 jsDelivr 50MB 限制；改完源后运行 `tools/publish-config.sh` 同步）
+>   设备统一使用 **GitHub Pages** 地址：
+>   `https://vito-xu.github.io/media-video-config/config.json`
+>   （固定 URL、缓存 10 分钟、更新即时；jsDelivr 分支缓存放 12 小时且多节点不一致，仅作备用。
+>   改完源后运行 `tools/publish-config.sh` 同步，Pages 自动重新构建）
 > - 附带 `skills/` 目录：TVBox 配置生成技能（站点分析 → 爬虫 → config.json）
 > - 许可证 **GPL-3.0**（见 [LICENSE.md](LICENSE.md)），版权归原作者 FongMi，本仓库仅做编译适配
 >
