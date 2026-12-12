@@ -13,22 +13,26 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.FrameLayout;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.media3.exoplayer.offline.Download;
 import androidx.media3.exoplayer.offline.DownloadManager;
 import androidx.media3.exoplayer.offline.DownloadService;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.player.download.DownloadUtil;
 import com.fongmi.android.tv.player.download.FongmiDownloadService;
 import com.fongmi.android.tv.ui.adapter.DownloadAdapter;
+import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import java.util.List;
@@ -37,13 +41,14 @@ import java.util.List;
  * 下载管理页：展示下载列表与实时进度，支持单条暂停/继续/播放/重试、
  * 全部暂停/继续、清空与长按底部菜单。布局按 mobile / leanback 两套资源适配。
  */
-public class DownloadActivity extends AppCompatActivity {
+public class DownloadActivity extends BaseActivity {
 
     /** 用户主动暂停单条下载时使用的 stopReason（0 为未暂停） */
     private static final int STOP_REASON_USER = 1;
     private static final long PROGRESS_INTERVAL = 1000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private View content;
 
     private final Runnable progressTick = new Runnable() {
         @Override
@@ -78,10 +83,22 @@ public class DownloadActivity extends AppCompatActivity {
     private ImageView pause;
     private ImageView clear;
 
+    @NonNull
+    @Override
+    protected ViewBinding getBinding() {
+        if (content == null) content = getLayoutInflater().inflate(R.layout.activity_download, null, false);
+        return new ViewBinding() {
+            @NonNull
+            @Override
+            public View getRoot() {
+                return content;
+            }
+        };
+    }
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_download);
         list = findViewById(R.id.list);
         empty = findViewById(R.id.empty);
         pause = findViewById(R.id.pause);
@@ -232,6 +249,7 @@ public class DownloadActivity extends AppCompatActivity {
 
         dialog.setContentView(content);
         dialog.show();
+        expandSheet(dialog);
         for (int i = 0; i < content.getChildCount(); i++) {
             View child = content.getChildAt(i);
             if (child.isFocusable()) {
@@ -269,7 +287,16 @@ public class DownloadActivity extends AppCompatActivity {
 
         dialog.setContentView(content);
         dialog.show();
+        expandSheet(dialog);
         cancel.post(cancel::requestFocus);
+    }
+
+    private void expandSheet(BottomSheetDialog dialog) {
+        FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        if (sheet == null) return;
+        BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        behavior.setSkipCollapsed(true);
     }
 
     private TextView row(BottomSheetDialog dialog, String text, ColorStateList color, Runnable action) {

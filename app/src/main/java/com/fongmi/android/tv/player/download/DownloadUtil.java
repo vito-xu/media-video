@@ -7,7 +7,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex;
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory;
 import androidx.media3.exoplayer.offline.Download;
 import androidx.media3.exoplayer.offline.DownloadCursor;
 import androidx.media3.exoplayer.offline.DownloadManager;
@@ -16,6 +19,7 @@ import androidx.media3.exoplayer.offline.DownloadService;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Setting;
+import com.fongmi.android.tv.player.exo.CacheKeys;
 import com.fongmi.android.tv.player.exo.CacheManager;
 import com.github.catvod.net.OkHttp;
 
@@ -47,8 +51,14 @@ public class DownloadUtil {
         OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(OkHttp.client());
         String ua = Setting.getUa();
         if (!TextUtils.isEmpty(ua)) http.setDefaultRequestProperties(Collections.singletonMap("User-Agent", ua));
-        // 与播放共用同一个 SimpleCache 实例（CacheManager 单例），否则会因目录被双开而崩溃
-        return new DownloadManager(App.get(), new StandaloneDatabaseProvider(App.get()), CacheManager.get().getCache(), http, EXECUTOR);
+        // 与播放共用同一个 SimpleCache 实例（CacheManager 单例），否则会因目录被双开而崩溃。
+        // 下载端统一使用去掉 query 的稳定 cache key；HLS 的清单/分片也走同一规则。
+        CacheDataSource.Factory cacheFactory = new CacheDataSource.Factory()
+                .setCache(CacheManager.get().getCache())
+                .setUpstreamDataSourceFactory(http)
+                .setCacheKeyFactory(CacheKeys.DOWNLOAD);
+        DefaultDownloaderFactory downloaderFactory = new DefaultDownloaderFactory(cacheFactory, EXECUTOR);
+        return new DownloadManager(App.get(), new DefaultDownloadIndex(new StandaloneDatabaseProvider(App.get())), downloaderFactory);
     }
 
     /** 缓存 key：去掉时效 query，与 MediaSourceFactory 保持一致，确保下载与播放命中同一份数据 */

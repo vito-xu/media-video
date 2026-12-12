@@ -44,6 +44,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
     private final Map<String, Long> lastTimes = new HashMap<>();
     private final Map<String, Long> speeds = new HashMap<>();
     private final Map<String, String> failures = new HashMap<>();
+    private final Map<String, Long> removedAt = new HashMap<>();
     private final RecyclerView recycler;
     private final Listener listener;
 
@@ -87,12 +88,15 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         lastBytes.clear();
         lastTimes.clear();
         speeds.clear();
+        removedAt.clear();
         diff.dispatchUpdatesTo(this);
     }
 
     /** 状态变化：按 id 更新对应行；可见时直接刷新视图，避免全量刷新抢焦点 */
     public void update(Download download, @Nullable Exception exception) {
-        int index = indexOf(download.request.id);
+        String id = download.request.id;
+        if (isRemoved(id, download)) return;
+        int index = indexOf(id);
         if (index < 0) {
             items.add(download);
             notifyItemInserted(items.size() - 1);
@@ -100,14 +104,16 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         }
         if (download.state == Download.STATE_FAILED && exception != null) {
             String message = exception.getMessage();
-            failures.put(download.request.id, TextUtils.isEmpty(message) ? exception.getClass().getSimpleName() : message);
+            failures.put(id, TextUtils.isEmpty(message) ? exception.getClass().getSimpleName() : message);
         } else if (download.state != Download.STATE_FAILED) {
-            failures.remove(download.request.id);
+            failures.remove(id);
         }
+        boolean stateChanged = items.get(index).state != download.state;
         trackSpeed(download);
         items.set(index, download);
         ViewHolder holder = findHolder(index);
         if (holder != null) holder.bindState(download);
+        else if (stateChanged) notifyItemChanged(index);
     }
 
     /**
@@ -123,21 +129,26 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
             notifyItemRemoved(i);
         }
         for (Download download : list) {
-            int index = indexOf(download.request.id);
+            String id = download.request.id;
+            if (isRemoved(id, download)) continue;
+            int index = indexOf(id);
             if (index < 0) {
                 items.add(download);
                 notifyItemInserted(items.size() - 1);
                 continue;
             }
-            if (download.state != Download.STATE_FAILED) failures.remove(download.request.id);
+            if (download.state != Download.STATE_FAILED) failures.remove(id);
+            boolean stateChanged = items.get(index).state != download.state;
             trackSpeed(download);
             items.set(index, download);
             ViewHolder holder = findHolder(index);
             if (holder != null) holder.bindState(download);
+            else if (stateChanged) notifyItemChanged(index);
         }
     }
 
     public void remove(String id) {
+        removedAt.put(id, System.currentTimeMillis());
         int index = indexOf(id);
         if (index < 0) return;
         items.remove(index);
@@ -146,6 +157,20 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
         speeds.remove(id);
         failures.remove(id);
         notifyItemRemoved(index);
+    }
+
+    /**
+     * 删除请求发出后，Media3 可能还会回传一次旧状态；只有 startTime 晚于删除时间的
+     * 重新下载才允许重新出现在列表里。
+     */
+    private boolean isRemoved(String id, Download download) {
+        Long at = removedAt.get(id);
+        if (at == null) return false;
+        if (download.startTimeMs > at) {
+            removedAt.remove(id);
+            return false;
+        }
+        return true;
     }
 
     private int indexOf(String id) {
@@ -275,6 +300,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<DownloadAdapter.ViewHo
                 hint.setTextColor(state == Download.STATE_STOPPED ? ContextCompat.getColor(context, R.color.white_50) : ContextCompat.getColor(context, R.color.white_70));
                 hint.setText(context.getString(R.string.download_tv_action, actionText(context, state)));
             }
+            itemView.invalidate();
         }
 
         private String title(Context context, DownloadUtil.Meta meta) {
