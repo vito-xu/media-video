@@ -70,16 +70,16 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     /**
-     * 采集站直链常带时效 token（如 ?sign=xxx&t=xxx），同一视频每次 URL 不同，
-     * 直接按 URL 缓存会导致永远命不中。这里去掉 query 作为稳定的缓存 key。
+     * 采集站直链常带时效 token（如 ?sign=xxx&t=xxx），同一视频每次 URL 不同。
+     * 这里统一走 CacheKeys.stable：只剔除易变鉴权参数；回环/proxy/身份型 query
+     * 保持完整 URL，避免把不同内容映射到同一缓存 key。
      * 仅点播开启缓存时才设置，直播不落盘无需处理。
      */
     private MediaItem setCacheKey(MediaItem mediaItem) {
         if (!cache) return mediaItem;
-        String key = mediaItem.mediaId;
-        int q = key.indexOf('?');
-        if (q <= 0) return mediaItem;
-        return mediaItem.buildUpon().setCustomCacheKey(key.substring(0, q)).build();
+        String key = CacheKeys.stable(mediaItem.mediaId);
+        if (key.equals(mediaItem.mediaId)) return mediaItem;
+        return mediaItem.buildUpon().setCustomCacheKey(key).build();
     }
 
     private MediaItem setHeader(MediaItem mediaItem) {

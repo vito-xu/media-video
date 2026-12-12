@@ -291,6 +291,7 @@ public class DownloadActivity extends BaseActivity {
         cancel.post(cancel::requestFocus);
     }
 
+    /** 长按菜单/确认弹窗在平板/TV 大屏强制展开，避免操作按钮被截断（D3 删除入口可用性）。 */
     private void expandSheet(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;

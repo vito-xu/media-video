@@ -61,9 +61,9 @@ public class DownloadUtil {
         return new DownloadManager(App.get(), new DefaultDownloadIndex(new StandaloneDatabaseProvider(App.get())), downloaderFactory);
     }
 
-    /** 缓存 key：去掉时效 query，与 MediaSourceFactory 保持一致，确保下载与播放命中同一份数据 */
+    /** 缓存 key：统一走 CacheKeys.stable，避免三处实现漂移 */
     public static String cacheKey(String url) {
-        return url != null && url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
+        return CacheKeys.stable(url);
     }
 
     @Nullable
