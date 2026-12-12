@@ -16,6 +16,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PUB="${PUB_DIR:-$HOME/.cache/media-video-config}"
 REPO="git@github.com:vito-xu/media-video-config.git"
 
+# 上游 spider.jar 更新后自动对齐 md5（失败不阻断发布）
+echo "==> 同步远程 jar md5"
+python3 "$ROOT/tools/sync-jar-md5.py" || echo "    跳过（网络异常，保留原 md5）"
+
 echo "==> 同步到 $PUB"
 if [ ! -d "$PUB/.git" ]; then
   mkdir -p "$(dirname "$PUB")"
