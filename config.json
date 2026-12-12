@@ -111,7 +111,7 @@
       "header": {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Edg/136.0.0.0"
       },
-      "jar": "https://qist.wyfc.qzz.io/jar/spider.jar;md5;32b8a984bb4b303504fcf552c76fbbfc"
+      "jar": "https://qist.wyfc.qzz.io/jar/spider.jar;md5;8ff7932639139ed592c55aacec6b5bc0"
     },
     {
       "key": "奴娜",
@@ -122,7 +122,7 @@
       "quickSearch": 1,
       "filterable": 1,
       "ext": "https://www.nntv.in/api.php/v1.vod",
-      "jar": "https://qist.wyfc.qzz.io/jar/spider.jar;md5;32b8a984bb4b303504fcf552c76fbbfc"
+      "jar": "https://qist.wyfc.qzz.io/jar/spider.jar;md5;8ff7932639139ed592c55aacec6b5bc0"
     },
     {
       "key": "huahaiyy",
