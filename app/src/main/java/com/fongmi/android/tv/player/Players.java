@@ -48,6 +48,7 @@ import com.fongmi.android.tv.event.PlayerEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.ParseCallback;
 import com.fongmi.android.tv.impl.SessionCallback;
+import com.fongmi.android.tv.player.exo.CacheKeys;
 import com.fongmi.android.tv.player.exo.CacheManager;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.server.Server;
@@ -329,8 +330,8 @@ public class Players implements Player.Listener, ParseCallback {
         App.execute(() -> {
             DataSource dataSource = null;
             try {
-                // 缓存 key 规则与 MediaSourceFactory.setCacheKey 保持一致：去掉时效 query
-                String key = url.contains("?") ? url.substring(0, url.indexOf('?')) : url;
+                // 缓存 key 规则与下载/播放端共用：只剔除易变鉴权参数
+                String key = CacheKeys.stable(url);
                 DataSpec spec = new DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(PRELOAD_BYTES).build();
                 OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(OkHttp.client()).setDefaultRequestProperties(h);
                 CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(http).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);

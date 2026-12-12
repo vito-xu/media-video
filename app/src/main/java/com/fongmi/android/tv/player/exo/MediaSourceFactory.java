@@ -70,16 +70,18 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     /**
-     * 采集站直链常带时效 token（如 ?sign=xxx&t=xxx），同一视频每次 URL 不同，
-     * 直接按 URL 缓存会导致永远命不中。这里去掉 query 作为稳定的缓存 key。
+     * 采集站直链常带时效 token（如 ?sign=xxx&t=xxx），同一视频每次 URL 不同。
+     * 这里统一走 CacheKeys.stable：只剔除易变鉴权参数；回环/proxy/身份型 query
+     * 保持完整 URL，避免把不同内容映射到同一缓存 key。
      * 仅点播开启缓存时才设置，直播不落盘无需处理。
      */
     private MediaItem setCacheKey(MediaItem mediaItem) {
         if (!cache) return mediaItem;
-        String key = mediaItem.mediaId;
-        int q = key.indexOf('?');
-        if (q <= 0) return mediaItem;
-        return mediaItem.buildUpon().setCustomCacheKey(key.substring(0, q)).build();
+        // 拼接源 mediaId（*** / |||）不是普通 URL，显式短路，避免依赖 URI 解析失败。
+        if (mediaItem.mediaId.contains("***") || mediaItem.mediaId.contains("|||")) return mediaItem;
+        String key = CacheKeys.stable(mediaItem.mediaId);
+        if (key.equals(mediaItem.mediaId)) return mediaItem;
+        return mediaItem.buildUpon().setCustomCacheKey(key).build();
     }
 
     private MediaItem setHeader(MediaItem mediaItem) {
@@ -110,6 +112,8 @@ public class MediaSourceFactory implements MediaSource.Factory {
 
     private CacheDataSource.Factory buildCacheDataSource(DataSource.Factory upstreamFactory) {
         CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(upstreamFactory).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+        // 与下载端共用 CacheKeys：只剔除易变鉴权参数，回环/proxy/身份型 URL 保留完整 URL
+        factory.setCacheKeyFactory(CacheKeys.playback(CacheManager.get().getCache()));
         // 关键：原来恒为 null 表示「只读」，缓存永远不写入。
         // 点播保持默认写 sink（边播边存），直播设为 null 仅读，避免无限流写爆存储。
         if (!cache) factory.setCacheWriteDataSinkFactory(null);
