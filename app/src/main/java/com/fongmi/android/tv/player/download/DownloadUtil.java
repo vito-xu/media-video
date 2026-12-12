@@ -52,7 +52,7 @@ public class DownloadUtil {
         String ua = Setting.getUa();
         if (!TextUtils.isEmpty(ua)) http.setDefaultRequestProperties(Collections.singletonMap("User-Agent", ua));
         // 与播放共用同一个 SimpleCache 实例（CacheManager 单例），否则会因目录被双开而崩溃。
-        // 下载端统一使用去掉 query 的稳定 cache key；HLS 的清单/分片也走同一规则。
+        // 下载端统一使用 CacheKeys 稳定 key；HLS 的清单/分片也走同一规则。
         CacheDataSource.Factory cacheFactory = new CacheDataSource.Factory()
                 .setCache(CacheManager.get().getCache())
                 .setUpstreamDataSourceFactory(http)
@@ -89,7 +89,7 @@ public class DownloadUtil {
             // HLS/DASH 类型禁止自定义 cache key（分片 key 由内容自身决定），否则会抛 IllegalArgumentException
             builder.setMimeType(mime);
         } else {
-            // 普通直链（mp4/flv）用去 query 的稳定 key，与播放端保持一致以便命中缓存
+            // 普通直链（mp4/flv）用 CacheKeys 稳定 key，与播放端保持一致以便命中缓存
             builder.setCustomCacheKey(key);
         }
         builder.setData(new Meta(name, episode, number, pic, quality).toBytes());

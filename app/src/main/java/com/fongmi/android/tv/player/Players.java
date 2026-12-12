@@ -330,7 +330,7 @@ public class Players implements Player.Listener, ParseCallback {
         App.execute(() -> {
             DataSource dataSource = null;
             try {
-                // 缓存 key 规则与下载/播放端共用：去掉时效 query
+                // 缓存 key 规则与下载/播放端共用：只剔除易变鉴权参数
                 String key = CacheKeys.stable(url);
                 DataSpec spec = new DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).setLength(PRELOAD_BYTES).build();
                 OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(OkHttp.client()).setDefaultRequestProperties(h);

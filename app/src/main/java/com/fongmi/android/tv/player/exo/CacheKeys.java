@@ -27,10 +27,17 @@ import java.util.Set;
  */
 public final class CacheKeys {
 
-    /** 易变鉴权参数（大小写不敏感）；只删除这些，绝不无条件删除整个 query。 */
+    /** 无条件剔除的易变鉴权参数（大小写不敏感）。 */
     private static final Set<String> VOLATILE = new HashSet<>(Arrays.asList(
             "token", "expires", "sign", "signature", "auth", "auth_key",
-            "wssecret", "wstime", "hdntl", "e", "t", "ts", "time"));
+            "wssecret", "wstime", "hdntl"));
+
+    /**
+     * 短名参数也可能是业务身份（例如 ?ac=detail&t=5&id=9 的 t=5），
+     * 只有值是全数字且长度 >= 10（秒/毫秒/yyyyMMddHHmmss）才按易变时间戳剔除。
+     */
+    private static final Set<String> SHORT_VOLATILE = new HashSet<>(Arrays.asList(
+            "e", "t", "ts", "time"));
 
     /** query 中出现这些参数说明 URL 本身是内容标识，不能做归一化。 */
     private static final Set<String> IDENTITY = new HashSet<>(Arrays.asList(
@@ -61,6 +68,8 @@ public final class CacheKeys {
      */
     public static String stable(String url) {
         if (url == null || url.isEmpty()) return "";
+        // 拼接源 mediaId（*** / |||）不是普通 URL，显式短路，避免依赖 URI 解析失败。
+        if (url.contains("***") || url.contains("|||")) return url;
         int hash = url.indexOf('#');
         String fragment = hash >= 0 ? url.substring(hash) : "";
         String withoutFragment = hash >= 0 ? url.substring(0, hash) : url;
@@ -81,7 +90,8 @@ public final class CacheKeys {
             if (!pair.isEmpty()) {
                 int equals = pair.indexOf('=');
                 String rawKey = equals < 0 ? pair : pair.substring(0, equals);
-                if (VOLATILE.contains(decodeKey(rawKey).toLowerCase(Locale.ROOT))) {
+                String rawValue = equals < 0 ? "" : pair.substring(equals + 1);
+                if (isVolatile(decodeKey(rawKey), decodeKey(rawValue))) {
                     removed = true;
                 } else {
                     if (kept.length() > 0) kept.append('&');
@@ -151,6 +161,22 @@ public final class CacheKeys {
         } catch (Throwable ignored) {
             return key;
         }
+    }
+
+    private static boolean isVolatile(String key, String value) {
+        String k = key.toLowerCase(Locale.ROOT);
+        if (VOLATILE.contains(k)) return true;
+        return SHORT_VOLATILE.contains(k) && isLongNumeric(value);
+    }
+
+    /** 至少 10 位纯数字才视为秒/毫秒/yyyyMMddHHmmss 时间戳。 */
+    private static boolean isLongNumeric(String value) {
+        if (value == null || value.length() < 10) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
     }
 
     private static String downloadKey(DataSpec spec) {

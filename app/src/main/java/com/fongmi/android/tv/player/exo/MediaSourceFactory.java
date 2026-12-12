@@ -77,6 +77,8 @@ public class MediaSourceFactory implements MediaSource.Factory {
      */
     private MediaItem setCacheKey(MediaItem mediaItem) {
         if (!cache) return mediaItem;
+        // 拼接源 mediaId（*** / |||）不是普通 URL，显式短路，避免依赖 URI 解析失败。
+        if (mediaItem.mediaId.contains("***") || mediaItem.mediaId.contains("|||")) return mediaItem;
         String key = CacheKeys.stable(mediaItem.mediaId);
         if (key.equals(mediaItem.mediaId)) return mediaItem;
         return mediaItem.buildUpon().setCustomCacheKey(key).build();
@@ -110,7 +112,7 @@ public class MediaSourceFactory implements MediaSource.Factory {
 
     private CacheDataSource.Factory buildCacheDataSource(DataSource.Factory upstreamFactory) {
         CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(CacheManager.get().getCache()).setUpstreamDataSourceFactory(upstreamFactory).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        // 与下载端共用稳定 key 规则（去掉 query），HLS 清单与分片同样生效
+        // 与下载端共用 CacheKeys：只剔除易变鉴权参数，回环/proxy/身份型 URL 保留完整 URL
         factory.setCacheKeyFactory(CacheKeys.playback(CacheManager.get().getCache()));
         // 关键：原来恒为 null 表示「只读」，缓存永远不写入。
         // 点播保持默认写 sink（边播边存），直播设为 null 仅读，避免无限流写爆存储。
