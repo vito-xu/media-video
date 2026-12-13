@@ -76,6 +76,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private boolean mOpen;
     private boolean mTargetPending;
     private boolean mScanning;
+    // 掃描代次：取消 / 清除目標 / 銷毀視圖時自增，過期回呼直接丟棄，避免舊回呼被新一輪掃描認領
+    private int mScanToken;
     private int mScanRequests;
     private int mScanPage;
     private int mScanSize;
@@ -222,7 +224,9 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         // 定位首屏也走 locateCategory（strict + failed）：普通 categoryContent 會把網路/解析失敗
         // 壓成空列表，被誤報成「該分類沒有資料」
         if (first && mTarget != null) {
-            mViewModel.locateCategory(getKey(), typeId, page, mExtends, this::onTargetFirstLoad);
+            // 記下發起時的目標：首屏在飛時切篩選 / 返回會 clearTarget 並發普通請求，舊結果不能再寫回列表
+            SearchTarget owner = mTarget;
+            mViewModel.locateCategory(getKey(), typeId, page, mExtends, (result, failed) -> onTargetFirstLoad(owner, result, failed));
             return;
         }
         mViewModel.categoryContent(getKey(), typeId, page, true, mExtends);
@@ -232,7 +236,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
      * 定位首屏結果：失敗時維持原約定回落詳情入口，但文案明確為「分類載入失敗」；
      * 成功（含真空列表）仍走一般結果流程，由 handleTarget 分辨「沒有資料」。
      */
-    private void onTargetFirstLoad(Result result, boolean failed) {
+    private void onTargetFirstLoad(SearchTarget owner, Result result, boolean failed) {
+        if (owner != mTarget) return;
         if (mBinding == null || getActivity() == null) return;
         if (!failed) {
             setContent(result);
@@ -421,6 +426,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     public void onDestroyView() {
         super.onDestroyView();
         mScanning = false;
+        // 視圖銷毀後不再接收任何在飛回呼
+        mScanToken++;
         if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
     }
 
@@ -430,6 +437,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     public boolean cancelLocate() {
         if (!mScanning) return false;
         mScanning = false;
+        // 作廢在飛回呼：否則「繼續查找」重開一輪後，舊回呼會被當成新一輪結果再開一條鏈
+        mScanToken++;
         Notify.show(R.string.locate_cancelled);
         // 取消後已掃出的內容與釘頂都保留、翻頁也恢復；再給一次「繼續查找 / 打開詳情」，不留死路
         showActions(R.string.locate_cancelled);
@@ -597,23 +606,28 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private void startScan() {
         if (mScanning || mTarget == null) return;
         mScanning = true;
+        int token = ++mScanToken;
         mScanRequests = 0;
         mScanSize = 0;
         mScanDeadline = SystemClock.elapsedRealtime() + SCAN_TIMEOUT;
-        nextScan();
+        nextScan(token);
     }
 
-    private void nextScan() {
+    private void nextScan(int token) {
+        if (token != mScanToken) return;
         if (!mScanning || mTarget == null) return;
         if (mScanRequests >= MAX_SCAN_PAGE || mScanSize >= MAX_SCAN_ITEM || SystemClock.elapsedRealtime() > mScanDeadline) {
             finishScan(false);
             return;
         }
         mScanRequests++;
-        mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, this::onScan);
+        mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, (result, failed) -> {
+            if (token != mScanToken) return;
+            onScan(token, result, failed);
+        });
     }
 
-    private void onScan(Result result, boolean failed) {
+    private void onScan(int token, Result result, boolean failed) {
         if (!mScanning || mTarget == null || mBinding == null) return;
         // 逾時/網路/解析失敗：立即停止，保留已載入內容
         if (failed) {
@@ -648,7 +662,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
             showCandidates(candidates, mPinRow != null);
             return;
         }
-        App.post(this::nextScan, SCAN_INTERVAL);
+        App.post(() -> nextScan(token), SCAN_INTERVAL);
     }
 
     private void finishScan(boolean failed) {
@@ -688,6 +702,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     private void clearTarget() {
         mScanning = false;
+        // 舊目標的所有在飛回呼（首屏 / 掃描）一併作廢
+        mScanToken++;
         if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
         removePin();
         mTargetItems.clear();
