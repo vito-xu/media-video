@@ -5,6 +5,9 @@
 
     <!-- Vod -->
     <string name="vod_last">Last seen <xliff:g name="name">%s</xliff:g></string>
+    <string name="history_site_missing">This item\'s site is no longer in the current config. Trying to search for it.</string>
+    <string name="history_flag_fallback">Original line is no longer available. Switched to another line.</string>
+    <string name="history_episode_fallback">Last episode not found. Starting from <xliff:g name="name">%s</xliff:g>.</string>
 
     <!-- Live -->
     <string name="live_pass">Pass</string>

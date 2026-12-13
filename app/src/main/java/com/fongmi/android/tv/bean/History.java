@@ -18,7 +18,6 @@ import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 @Entity
 public class History {
@@ -203,7 +202,17 @@ public class History {
     }
 
     public String getSiteName() {
-        return VodConfig.get().getSite(getSiteKey()).getName();
+        Site site = VodConfig.get().getSite(getSiteKey());
+        return site == null ? "" : site.getName();
+    }
+
+    /**
+     * 历史记录对应的站点是否还在当前配置里。
+     * 换配置/站点下线后为 false，调用方需要给用户提示，不能静默失败。
+     */
+    public boolean hasSite() {
+        Site site = VodConfig.get().getSite(getSiteKey());
+        return site != null && !site.isEmpty();
     }
 
     public String getSiteKey() {
@@ -239,19 +248,30 @@ public class History {
     }
 
     public static List<History> get() {
-        return get(VodConfig.getCid());
+        // 全量读取，不按当前配置 cid 过滤，也不做时间过滤
+        return AppDatabase.get().getHistoryDao().findAll();
     }
 
     public static List<History> get(int cid) {
-        return AppDatabase.get().getHistoryDao().find(cid, System.currentTimeMillis() - TimeUnit.DAYS.toMillis(14));
+        return AppDatabase.get().getHistoryDao().findAllByCid(cid);
     }
 
     public static History find(String key) {
-        return AppDatabase.get().getHistoryDao().find(VodConfig.getCid(), key);
+        // history key 自带 cid 尾段，全局唯一，直接按 key 查即可
+        return TextUtils.isEmpty(key) ? null : AppDatabase.get().getHistoryDao().find(key);
     }
 
     public static void delete(int cid) {
         AppDatabase.get().getHistoryDao().delete(cid);
+    }
+
+    /**
+     * 清空全部配置的历史。
+     * 历史页现在展示所有配置的记录，因此「清空」也必须是全局删除，
+     * 否则会留下看不见但删不掉的旧配置记录。
+     */
+    public static void deleteAll() {
+        AppDatabase.get().getHistoryDao().delete();
     }
 
     private void checkParam(History item) {
@@ -290,13 +310,16 @@ public class History {
     }
 
     public History delete() {
-        AppDatabase.get().getHistoryDao().delete(VodConfig.getCid(), getKey());
+        // 按主键 key 删除：旧配置（cid 已不在配置列表里）的记录也能删掉，
+        // 不再受「当前配置 cid」限制。
+        AppDatabase.get().getHistoryDao().deleteByKey(getKey());
         AppDatabase.get().getTrackDao().delete(getKey());
         return this;
     }
 
     public List<History> find() {
-        return AppDatabase.get().getHistoryDao().findByName(VodConfig.getCid(), getVodName());
+        // 去重只在记录自己的配置内进行，避免误删其它配置的历史
+        return AppDatabase.get().getHistoryDao().findByName(getCid(), getVodName());
     }
 
     public void findEpisode(List<Flag> flags) {

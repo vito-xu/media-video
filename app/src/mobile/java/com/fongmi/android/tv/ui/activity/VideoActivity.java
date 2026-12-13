@@ -89,6 +89,7 @@ import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
+import com.fongmi.android.tv.utils.PlayerHint;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Timer;
@@ -150,6 +151,7 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     private Runnable mR4;
     private Clock mClock;
     private PiP mPiP;
+    private PlayerHint mHint;
 
     public static void push(FragmentActivity activity, String text) {
         if (FileChooser.isValid(activity, Uri.parse(text))) file(activity, FileChooser.getPathFromUri(activity, Uri.parse(text)));
@@ -193,6 +195,20 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         activity.startActivity(intent);
     }
 
+    /**
+     * 从历史列表进入：额外带上完整 history key。
+     * key 尾部含它自己的 cid，切换/重建配置后只有靠它才能准确找回旧记录。
+     */
+    public static void start(Activity activity, History history) {
+        Intent intent = new Intent(activity, VideoActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.putExtra("historyKey", history.getKey());
+        intent.putExtra("name", history.getVodName());
+        intent.putExtra("pic", history.getVodPic());
+        intent.putExtra("key", history.getSiteKey());
+        intent.putExtra("id", history.getVodId());
+        activity.startActivity(intent);
+    }
+
     private String getName() {
         return Objects.toString(getIntent().getStringExtra("name"), "");
     }
@@ -215,6 +231,14 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
 
     private String getHistoryKey() {
         return getKey().concat(AppDatabase.SYMBOL).concat(getId()).concat(AppDatabase.SYMBOL) + VodConfig.getCid();
+    }
+
+    private String getHistoryKeyExtra() {
+        return Objects.toString(getIntent().getStringExtra("historyKey"), "");
+    }
+
+    private boolean isFromHistory() {
+        return !getHistoryKeyExtra().isEmpty();
     }
 
     private Site getSite() {
@@ -270,6 +294,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         if (TextUtils.isEmpty(id) || id.equals(getId())) return;
         mBinding.swipeLayout.setRefreshing(true);
         getIntent().putExtras(intent);
+        // 新影片且新 Intent 未携带 historyKey 时，清掉上一条历史，避免续播错记录
+        if (!intent.hasExtra("historyKey")) getIntent().removeExtra("historyKey");
         stopSearch();
         setOrient();
         checkId();
@@ -294,6 +320,7 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mR3 = this::setOrient;
         mR4 = this::showEmpty;
         mPiP = new PiP();
+        mHint = PlayerHint.create(this);
         setForeground(true);
         setRecyclerView();
         setVideoView();
@@ -416,6 +443,9 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     }
 
     private void getDetail() {
+        // 历史来源站点已不在当前配置时，先给用户可见提示；
+        // 详情请求随后会失败并走 setEmpty 的搜索兜底。
+        if (isFromHistory() && getSite().isEmpty()) Notify.show(R.string.history_site_missing);
         mViewModel.detailContent(getKey(), getId());
     }
 
@@ -423,6 +453,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getVodPic());
         getIntent().putExtra("id", item.getVodId());
+        // 播放页内切到另一部影片时，不能沿用上一条历史的 key
+        getIntent().removeExtra("historyKey");
         mBinding.swipeLayout.setRefreshing(true);
         mBinding.swipeLayout.setEnabled(false);
         mBinding.scroll.scrollTo(0, 0);
@@ -563,11 +595,13 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     @Override
     public void onItemClick(Flag item) {
         if (item.isActivated()) return;
-        mFlagAdapter.setActivated(item);
+        Flag activated = mFlagAdapter.setActivated(item);
+        Flag target = activated == null ? item : activated;
         mBinding.flag.scrollToPosition(mFlagAdapter.getPosition());
-        setEpisodeAdapter(item.getEpisodes());
+        // 必须用列表里真实线路的剧集列表：历史线路名失配时 item 的剧集是空的
+        setEpisodeAdapter(target.getEpisodes());
         setQualityVisible(false);
-        seamless(item);
+        seamless(target);
     }
 
     @Override
@@ -618,11 +652,73 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     }
 
     private void seamless(Flag flag) {
-        Episode episode = flag.find(mHistory.getVodRemarks(), getMark().isEmpty());
-        setQualityVisible(episode != null && episode.isActivated() && mQualityAdapter.getItemCount() > 1);
-        if (episode == null || episode.isActivated()) return;
+        String remarks = mHistory.getVodRemarks();
+        // 以「记录里的集名/URL 是否真的匹配上」为准，而不是 Flag.find 有没有返回对象：
+        // find 内部还有「单集直接返回 / position 兜底 / strict=false 返回第 0 集」等路径。
+        boolean matched = matchesRemarks(flag, remarks);
+        Episode episode = flag.find(remarks, getMark().isEmpty());
+        // 集名匹配不到时，先按历史保存的剧集 URL 匹配一次
+        if (!matched) {
+            Episode byUrl = findEpisodeByUrl(flag, mHistory.getEpisodeUrl());
+            if (byUrl != null) {
+                episode = byUrl;
+                matched = true;
+            }
+        }
+        boolean fallback = false;
+        // 仍匹配不到则回退首集，并明确提示，绝不静默 return
+        if (episode == null && !flag.getEpisodes().isEmpty()) {
+            episode = flag.getEpisodes().get(0);
+            fallback = true;
+        } else if (!matched) {
+            // find 走了内部兜底（如单集直接返回），同样算回退
+            fallback = true;
+        }
+        if (episode == null) {
+            setQualityVisible(false);
+            Notify.show(R.string.error_play_flag);
+            return;
+        }
+        setQualityVisible(episode.isActivated() && mQualityAdapter.getItemCount() > 1);
+        if (fallback) {
+            android.util.Log.d("HistoryHint", "episode fallback: remarks=" + remarks + " matched=" + matched + " episode=" + episode.getName());
+            mHint.show(getString(R.string.history_episode_fallback, episode.getName()));
+        }
+        if (episode.isActivated()) return;
         mHistory.setVodRemarks(episode.getName());
         onItemClick(episode);
+    }
+
+    /**
+     * 历史集名是否真的命中当前线路的剧集（与 Flag.find 的匹配规则一致，但不含内部兜底）。
+     */
+    private boolean matchesRemarks(Flag flag, String remarks) {
+        int number = Util.getDigit(remarks);
+        for (Episode item : flag.getEpisodes()) if (item.rule1(remarks)) return true;
+        if (number != -1) for (Episode item : flag.getEpisodes()) if (item.rule2(number)) return true;
+        if (number == -1) {
+            for (Episode item : flag.getEpisodes()) if (item.rule3(remarks)) return true;
+            for (Episode item : flag.getEpisodes()) if (item.rule4(remarks)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 按 URL 从线路里找集：先精确匹配，再忽略 query（直链常带时效参数）。
+     */
+    private Episode findEpisodeByUrl(Flag flag, String url) {
+        if (TextUtils.isEmpty(url)) return null;
+        for (Episode item : flag.getEpisodes()) if (url.equals(item.getUrl())) return item;
+        // 忽略 query 再匹配；只有 base 唯一时才接受，避免多集只差参数时选错集
+        String base = url.split("\\?")[0];
+        Episode match = null;
+        for (Episode item : flag.getEpisodes()) {
+            String itemUrl = item.getUrl();
+            if (TextUtils.isEmpty(itemUrl) || !base.equals(itemUrl.split("\\?")[0])) continue;
+            if (match != null) return null;
+            match = item;
+        }
+        return match;
     }
 
     private void setQualityVisible(boolean visible) {
@@ -1016,14 +1112,20 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mBinding.flag.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (empty) {
             ErrorEvent.flag();
-        } else {
-            onItemClick(mHistory.getFlag());
-            if (mHistory.isRevSort()) reverseEpisode(true);
+            return;
         }
+        Flag history = mHistory.getFlag();
+        boolean matched = mFlagAdapter.contains(history);
+        // 先显示视图级提示，再起播/切全屏：避免窗口转场把提示吞掉
+        if (!matched) mHint.show(getString(R.string.history_flag_fallback));
+        onItemClick(history);
+        if (mHistory.isRevSort()) reverseEpisode(true);
     }
 
     private void checkHistory(Vod item) {
-        mHistory = History.find(getHistoryKey());
+        // 优先按历史自带 key 查找（可能属于旧配置 cid），找不到再按当前配置 key
+        mHistory = History.find(getHistoryKeyExtra());
+        if (mHistory == null) mHistory = History.find(getHistoryKey());
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getMark())) mHistory.setVodRemarks(getMark());
         if (Setting.isIncognito() && mHistory.getKey().equals(getHistoryKey())) mHistory.delete();

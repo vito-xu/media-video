@@ -5,6 +5,9 @@
 
     <!-- Vod -->
     <string name="vod_last">上次看到<xliff:g name="name">%s</xliff:g></string>
+    <string name="history_site_missing">该历史的来源站点已不在当前配置，正在尝试搜索同名影片</string>
+    <string name="history_flag_fallback">原线路已失效，已自动切换到可用线路</string>
+    <string name="history_episode_fallback">未找到上次观看的集数，已从<xliff:g name="name">%s</xliff:g>开始播放</string>
 
     <!-- Live -->
     <string name="live_pass">密码</string>

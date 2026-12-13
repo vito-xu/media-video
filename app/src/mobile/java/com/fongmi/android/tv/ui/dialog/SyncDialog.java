@@ -66,7 +66,8 @@ public class SyncDialog extends BaseDialog implements DeviceAdapter.OnClickListe
     public SyncDialog history() {
         body.add("device", Device.get().toString());
         body.add("config", Config.vod().toString());
-        body.add("targets", App.gson().toJson(History.get()));
+        // 同步协议按「单个配置」收发，这里保持只取当前配置的历史
+        body.add("targets", App.gson().toJson(History.get(VodConfig.getCid())));
         return type("history");
     }
 
