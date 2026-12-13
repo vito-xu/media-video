@@ -297,7 +297,7 @@ COUNT(*)=33，cid=3 剩 16（证明旧 cid 记录可删）
 ### 9.1 结论
 
 - **C9 确实从未弹出**：`Flag.find()` 自身有「单集直接返回该集 / position 兜底 / strict=false 返回第 0 集」等内部兜底，旧代码用 `episode == null` 判断是否 fallback，于是单集场景 `episode` 非空、`fallback=false`，C9 分支根本不执行；`if (episode.isActivated()) return` 又排在提示之前。
-- **C8 弹过但不可靠**：旧代码在 `onItemClick(history)`（起播、切全屏、窗口变化）之后才 `Notify.show`；`Notify` 是全局单例，下一条 Toast 会 cancel 上一条。模拟器上用临时 Toast 探针在旧时机调用，同一时刻截图里视图横幅可见、Toast 与 `dumpsys window` 的 Toast 窗口都不存在，复现了「旧 Toast 路径抓不到」。
+- **C8 的 Toast 时机不可靠**：旧代码在 `onItemClick(history)`（起播、切全屏、窗口变化）之后才 `Notify.show`；`Notify` 是全局单例，下一条 Toast 会 cancel 上一条。模拟器上用临时 Toast 探针在旧时机调用：同一张截图里视图横幅可见、Toast 不存在；另一次运行时 `dumpsys window windows | grep -ic Toast` 为 0。说明该时机下 Toast 路径抓不到（至少在本模拟器可复现），但不排除 MIUI 上偶发可见。
 - 因此不是 QA 连拍的问题，而是「C9 没发 + C8 的 Toast 时机/单例 cancel 不可靠」。
 
 ### 9.2 修复
@@ -328,7 +328,7 @@ COUNT(*)=33，cid=3 剩 16（证明旧 cid 记录可删）
   - `emu-leanback-C9-single.png`：leanback 单集 `正片`、历史集名 `HD国语`，显示「Last episode not found. Starting from 正片.」
   - `emu-leanback-id102.png`：leanback 多集无匹配 `第99集`，显示从 `第01集` 开始
   - `emu-mobile-id100.png` / `emu-mobile-id101.png`：手机端 C8 / C9 同样可见
-  - `probe-toast-2s.png`：临时旧时机 Toast 探针，同一时刻只有视图横幅、没有 Toast
+  - `probe-toast-2s.png`：临时旧时机 Toast 探针，同一张截图只有视图横幅、没有 Toast（另一次运行 `dumpsys window windows | grep -ic Toast` = 0）
   - `emu-leanback-id103.png`：集名/线路都匹配时无提示（无假阳性）
 - logcat 关键行：
 
