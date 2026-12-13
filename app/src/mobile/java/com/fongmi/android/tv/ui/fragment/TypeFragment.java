@@ -467,7 +467,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
             return;
         }
         mScanRequests++;
-        mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, (result, failed) -> {
+        // 頁碼代表「已接受的頁」，請求在飛時不前移：該頁若被代次令牌丟棄，下一輪仍會重掃這一頁
+        mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(mScanPage + 1), mExtends, (result, failed) -> {
             if (token != mScanToken) return;
             onScan(token, result, failed);
         });
@@ -489,7 +490,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         int exact = TargetMatcher.indexExact(page, mTarget);
         List<Vod> candidates = exact >= 0 ? new ArrayList<>() : TargetMatcher.candidates(page, mTarget);
         appendDedup(page);
-        // 掃描用的是獨立頁碼，同步給正常翻頁計數，命中後滾到底能接著載入
+        // 接受結果才推進頁碼；setPage 同步的是「已載入的最後一頁」，下次 onLoadMore 用 ++page 正好取下一頁
+        mScanPage++;
         mScroller.setPage(mScanPage);
         if (exact >= 0) {
             mScanning = false;
@@ -588,5 +590,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     public void onDestroyView() {
         super.onDestroyView();
         mScanning = false;
+        // 與電視端對稱：視圖銷毀後不再接收任何在飛回呼（正常生命週期 onPause 已先行覆蓋）
+        mScanToken++;
     }
 }
