@@ -180,6 +180,8 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // 掃描中優先由返回鍵取消掃描（搶在內容列表的「返回置頂」邏輯之前）
+        if (mPageAdapter != null && event.getAction() == KeyEvent.ACTION_DOWN && KeyUtil.isBackKey(event) && !event.isLongPress() && getFragment().cancelLocate()) return true;
         if (KeyUtil.isMenuKey(event)) updateFilter((Class) mAdapter.get(mBinding.pager.getCurrentItem()));
         if (KeyUtil.isBackKey(event) && event.isLongPress() && getFragment().goRoot()) setCoolDown();
         return super.dispatchKeyEvent(event);
