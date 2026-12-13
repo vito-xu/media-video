@@ -1,7 +1,10 @@
 package com.fongmi.android.tv.ui.holder;
 
+import android.view.View;
+
 import androidx.annotation.NonNull;
 
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.AdapterVodOvalBinding;
 import com.fongmi.android.tv.ui.adapter.VodAdapter;
@@ -29,8 +32,21 @@ public class VodOvalHolder extends BaseVodHolder {
     public void initView(Vod item) {
         binding.name.setText(item.getVodName());
         binding.name.setVisibility(item.getNameVisible());
+        binding.site.setVisibility(View.GONE);
+        binding.image.setActivated(false);
         binding.getRoot().setOnClickListener(v -> listener.onItemClick(item));
         binding.getRoot().setOnLongClickListener(v -> listener.onLongClick(item));
         ImgUtil.oval(item.getVodName(), item.getVodPic(), binding.image);
+    }
+
+    @Override
+    public void initView(Vod item, boolean target) {
+        super.initView(item, target);
+        // 圓圖卡片用圖片自身的 activated 狀態顯示描邊，並疊加「來自搜索」角標
+        binding.image.setActivated(target);
+        if (target) {
+            binding.site.setText(R.string.locate_from_search);
+            binding.site.setVisibility(View.VISIBLE);
+        }
     }
 }

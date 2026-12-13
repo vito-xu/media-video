@@ -37,6 +37,10 @@ public class CustomScroller extends RecyclerView.OnScrollListener {
         page = 1;
     }
 
+    public void setPage(int page) {
+        this.page = page;
+    }
+
     public int addPage() {
         return ++page;
     }
