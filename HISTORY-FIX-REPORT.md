@@ -27,6 +27,7 @@
 |---|---|
 | `229d620` | `fix(history): 取消 14 天过滤并按全量读取历史` —— 数据层与列表读取/删除/清空；同步协议保持按配置。 |
 | `ff97d72` | `fix(history): 历史续播按自身 key 解析并在失效时提示` —— 手机/电视播放页、线路适配器、入口传参、中英文提示串。 |
+| `1f5513e` | `fix(history): 播放页内切换影片时清理上一条历史 key` —— 避免页内换片后续播错记录。 |
 | `0acacba` | `docs: 添加观看历史修复报告（方案、迁移与自验证据）`（不含代码逻辑）。 |
 
 已推送 `origin/vito-xu/history-fix` 并开 PR 到 `main`：<https://github.com/vito-xu/media-video/pull/4>（**未合并**，当前状态 `MERGEABLE / CLEAN`）。
@@ -97,6 +98,7 @@
 
 - 历史页展示所有配置的记录，按 `createTime DESC`。
 - 点击记录：用记录内的 `historyKey`（含原 cid）找回并续播；继续观看时进度写回**该记录自己的 cid 行**，不会再产生同剧新行。
+- 播放页内切到另一部影片时会清理 `historyKey`，避免沿用上一条历史导致续播错记录。
 - 站点已从当前配置移除：Toast「该历史的来源站点已不在当前配置，正在尝试搜索同名影片」，随后走详情失败后的同名搜索兜底（不做旧 key 数据修复）。
 - 单条删除按主键 key，旧 cid 记录也能删；清空为全局删除（与列表全局展示一致）。
 - 同步功能仍按单个配置收发（未扩大为跨配置覆盖）。
@@ -170,16 +172,16 @@ export JAVA_HOME=$HOME/jdks/jdk-17.0.20.1+1/Contents/Home
 ```text
 > Task :app:assembleMobileJavaArm64_v8aDebug
 > Task :app:assembleLeanbackJavaArm64_v8aDebug
-BUILD SUCCESSFUL in 2m 15s
+BUILD SUCCESSFUL in 4m 20s
 122 actionable tasks: 111 executed, 11 up-to-date
 ```
 
 APK（绝对路径）：
 
 - 手机：`/Users/xuyafeng/orca/workspaces/media-video/history-fix/app/build/outputs/apk/mobileJavaArm64_v8a/debug/mobile-java-arm64_v8a.apk`
-  - 28,372,593 bytes；MD5 `bad510d2ec2d613f7519d074fe2446b6`
+  - 28,372,704 bytes；MD5 `4954db6e533b90aa5ffa79b661b8fd48`
 - 电视：`/Users/xuyafeng/orca/workspaces/media-video/history-fix/app/build/outputs/apk/leanbackJavaArm64_v8a/debug/leanback-java-arm64_v8a.apk`
-  - 28,902,089 bytes；MD5 `41a4c6cf1692e4b6fb069d5622776a41`
+  - 28,902,163 bytes；MD5 `3653a2e1e514b348bef7fe5dcaa8f5d8`
 
 构建只有既有的 deprecation/unchecked 提示，无错误。
 
