@@ -193,6 +193,20 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         activity.startActivityForResult(intent, 1000);
     }
 
+    /**
+     * 从历史列表进入：额外带上完整 history key。
+     * key 尾部含它自己的 cid，切换/重建配置后只有靠它才能准确找回旧记录。
+     */
+    public static void start(Activity activity, History history) {
+        Intent intent = new Intent(activity, VideoActivity.class);
+        intent.putExtra("historyKey", history.getKey());
+        intent.putExtra("name", history.getVodName());
+        intent.putExtra("pic", history.getVodPic());
+        intent.putExtra("key", history.getSiteKey());
+        intent.putExtra("id", history.getVodId());
+        activity.startActivityForResult(intent, 1000);
+    }
+
     private boolean isCast() {
         return getIntent().getBooleanExtra("cast", false);
     }
@@ -219,6 +233,14 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
 
     private String getHistoryKey() {
         return getKey().concat(AppDatabase.SYMBOL).concat(getId()).concat(AppDatabase.SYMBOL) + VodConfig.getCid();
+    }
+
+    private String getHistoryKeyExtra() {
+        return Objects.toString(getIntent().getStringExtra("historyKey"), "");
+    }
+
+    private boolean isFromHistory() {
+        return !getHistoryKeyExtra().isEmpty();
     }
 
     private Site getSite() {
@@ -400,6 +422,8 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     }
 
     private void getDetail() {
+        // 历史来源站点已不在当前配置时，先给用户可见提示；详情请求随后会失败并走搜索兜底
+        if (isFromHistory() && getSite().isEmpty()) Notify.show(R.string.history_site_missing);
         mViewModel.detailContent(getKey(), getId());
     }
 
@@ -543,13 +567,23 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
 
     private void setFlagActivated(Flag item) {
         if (mFlagAdapter.size() == 0 || item.isActivated()) return;
-        if (mFlagAdapter.indexOf(item) == -1) item.setFlag(((Flag) mFlagAdapter.get(0)).getFlag());
-        for (int i = 0; i < mFlagAdapter.size(); i++) ((Flag) mFlagAdapter.get(i)).setActivated(item);
-        mBinding.flag.setSelectedPosition(mFlagAdapter.indexOf(item));
+        Flag target = null;
+        for (int i = 0; i < mFlagAdapter.size(); i++) {
+            Flag flag = (Flag) mFlagAdapter.get(i);
+            flag.setActivated(item);
+            if (flag.isActivated()) target = flag;
+        }
+        if (target == null) {
+            // 历史线路名已失效：回退到首线路，并让它在列表里可见地选中
+            target = (Flag) mFlagAdapter.get(0);
+            for (int i = 0; i < mFlagAdapter.size(); i++) ((Flag) mFlagAdapter.get(i)).setActivated(target);
+        }
+        mBinding.flag.setSelectedPosition(getFlagPosition());
         notifyItemChanged(mBinding.flag, mFlagAdapter);
-        setEpisodeAdapter(item.getEpisodes());
+        // 用列表里真实线路的剧集列表，历史线路名失配时 item 的剧集是空的
+        setEpisodeAdapter(target.getEpisodes());
         setQualityVisible(false);
-        seamless(item);
+        seamless(target);
     }
 
     private void setEpisodeAdapter(List<Episode> items) {
@@ -561,10 +595,38 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
 
     private void seamless(Flag flag) {
         Episode episode = flag.find(mHistory.getVodRemarks(), getMark().isEmpty());
-        setQualityVisible(episode != null && episode.isActivated() && mQualityAdapter.getItemCount() > 1);
-        if (episode == null || episode.isActivated()) return;
+        // 集名匹配不到时，先按历史保存的剧集 URL 匹配一次
+        if (episode == null) episode = findEpisodeByUrl(flag, mHistory.getEpisodeUrl());
+        boolean fallback = false;
+        // 仍匹配不到则回退首集，并明确提示，绝不静默 return
+        if (episode == null && !flag.getEpisodes().isEmpty()) {
+            episode = flag.getEpisodes().get(0);
+            fallback = true;
+        }
+        if (episode == null) {
+            setQualityVisible(false);
+            Notify.show(R.string.error_play_flag);
+            return;
+        }
+        setQualityVisible(episode.isActivated() && mQualityAdapter.getItemCount() > 1);
+        if (episode.isActivated()) return;
+        if (fallback) Notify.show(getString(R.string.history_episode_fallback, episode.getName()));
         mHistory.setVodRemarks(episode.getName());
         setEpisodeActivated(episode);
+    }
+
+    /**
+     * 按 URL 从线路里找集：先精确匹配，再忽略 query（直链常带时效参数）。
+     */
+    private Episode findEpisodeByUrl(Flag flag, String url) {
+        if (TextUtils.isEmpty(url)) return null;
+        String base = url.split("\\?")[0];
+        for (Episode item : flag.getEpisodes()) if (url.equals(item.getUrl())) return item;
+        for (Episode item : flag.getEpisodes()) {
+            String itemUrl = item.getUrl();
+            if (!TextUtils.isEmpty(itemUrl) && base.equals(itemUrl.split("\\?")[0])) return item;
+        }
+        return null;
     }
 
     private void setEpisodeActivated(Episode item) {
@@ -945,14 +1007,21 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         mBinding.flag.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (empty) {
             ErrorEvent.flag();
-        } else {
-            setFlagActivated(mHistory.getFlag());
-            if (mHistory.isRevSort()) reverseEpisode(true);
+            return;
         }
+        Flag history = mHistory.getFlag();
+        boolean matched = false;
+        for (int i = 0; i < mFlagAdapter.size(); i++) if (((Flag) mFlagAdapter.get(i)).equals(history)) matched = true;
+        setFlagActivated(history);
+        // 历史线路名在当前详情里已不存在：适配器会回退到首线路，这里补可见提示
+        if (!matched) Notify.show(R.string.history_flag_fallback);
+        if (mHistory.isRevSort()) reverseEpisode(true);
     }
 
     private void checkHistory(Vod item) {
-        mHistory = History.find(getHistoryKey());
+        // 优先按历史自带 key 查找（可能属于旧配置 cid），找不到再按当前配置 key
+        mHistory = History.find(getHistoryKeyExtra());
+        if (mHistory == null) mHistory = History.find(getHistoryKey());
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getMark())) mHistory.setVodRemarks(getMark());
         if (Setting.isIncognito() && mHistory.getKey().equals(getHistoryKey())) mHistory.delete();

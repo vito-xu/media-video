@@ -48,10 +48,27 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
         return mItems.get(getPosition());
     }
 
-    public void setActivated(Flag flag) {
-        if (!mItems.contains(flag)) flag.setFlag(mItems.get(0).getFlag());
-        for (Flag item : mItems) item.setActivated(flag);
+    public boolean contains(Flag flag) {
+        return mItems.contains(flag);
+    }
+
+    /**
+     * 激活指定线路，返回真正生效的线路（列表里的那个）。
+     * 历史记录的线路名可能已失效：此时回退到第一条线路并返回它，
+     * 保证调用方拿到的是带剧集列表的对象，不会拿空列表去匹配。
+     */
+    public Flag setActivated(Flag flag) {
+        Flag target = null;
+        for (Flag item : mItems) {
+            item.setActivated(flag);
+            if (item.isActivated()) target = item;
+        }
+        if (target == null && !mItems.isEmpty()) {
+            target = mItems.get(0);
+            for (Flag item : mItems) item.setActivated(target);
+        }
         notifyItemRangeChanged(0, getItemCount());
+        return target;
     }
 
     public void toggle(Episode episode) {
