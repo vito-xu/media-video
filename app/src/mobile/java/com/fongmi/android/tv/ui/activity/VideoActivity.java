@@ -292,6 +292,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         if (TextUtils.isEmpty(id) || id.equals(getId())) return;
         mBinding.swipeLayout.setRefreshing(true);
         getIntent().putExtras(intent);
+        // 新影片且新 Intent 未携带 historyKey 时，清掉上一条历史，避免续播错记录
+        if (!intent.hasExtra("historyKey")) getIntent().removeExtra("historyKey");
         stopSearch();
         setOrient();
         checkId();
@@ -448,6 +450,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getVodPic());
         getIntent().putExtra("id", item.getVodId());
+        // 播放页内切到另一部影片时，不能沿用上一条历史的 key
+        getIntent().removeExtra("historyKey");
         mBinding.swipeLayout.setRefreshing(true);
         mBinding.swipeLayout.setEnabled(false);
         mBinding.scroll.scrollTo(0, 0);
