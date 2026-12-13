@@ -27,9 +27,9 @@
 |---|---|
 | `229d620` | `fix(history): 取消 14 天过滤并按全量读取历史` —— 数据层与列表读取/删除/清空；同步协议保持按配置。 |
 | `ff97d72` | `fix(history): 历史续播按自身 key 解析并在失效时提示` —— 手机/电视播放页、线路适配器、入口传参、中英文提示串。 |
-| 本报告 | `docs: 添加观看历史修复报告`（PR 中可见，不含代码逻辑）。 |
+| `0acacba` | `docs: 添加观看历史修复报告（方案、迁移与自验证据）`（不含代码逻辑）。 |
 
-已推送 `origin/vito-xu/history-fix` 并开 PR 到 `main`（**不合并**）。
+已推送 `origin/vito-xu/history-fix` 并开 PR 到 `main`：<https://github.com/vito-xu/media-video/pull/4>（**未合并**，当前状态 `MERGEABLE / CLEAN`）。
 
 ### 1.2 改动文件清单
 
