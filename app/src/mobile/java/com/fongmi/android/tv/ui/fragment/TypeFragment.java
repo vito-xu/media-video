@@ -180,10 +180,36 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void getVideo(String typeId, String page) {
-        if ("1".equals(page)) mAdapter.clear();
-        if ("1".equals(page) && !mBinding.swipeLayout.isRefreshing()) mBinding.progressLayout.showProgress();
-        if (isHome() && "1".equals(page)) setAdapter(getParent().getResult());
-        else mViewModel.categoryContent(getKey(), typeId, page, true, mExtends);
+        boolean first = "1".equals(page);
+        if (first) mAdapter.clear();
+        if (first && !mBinding.swipeLayout.isRefreshing()) mBinding.progressLayout.showProgress();
+        if (isHome() && first) {
+            setAdapter(getParent().getResult());
+            return;
+        }
+        // 定位首屏也走 locateCategory（strict + failed）：普通 categoryContent 會把網路/解析失敗
+        // 壓成空列表，被誤報成「該分類沒有資料」
+        if (first && mTarget != null) {
+            mViewModel.locateCategory(getKey(), typeId, page, mExtends, this::onTargetFirstLoad);
+            return;
+        }
+        mViewModel.categoryContent(getKey(), typeId, page, true, mExtends);
+    }
+
+    /**
+     * 定位首屏結果：失敗時維持原約定回落詳情入口，但文案明確為「分類載入失敗」；
+     * 成功（含真空列表）仍走一般結果流程，由 handleTarget 分辨「沒有資料」。
+     */
+    private void onTargetFirstLoad(Result result, boolean failed) {
+        if (mBinding == null || !isAdded()) return;
+        if (!failed) {
+            setAdapter(result);
+            return;
+        }
+        mBinding.swipeLayout.setRefreshing(false);
+        mBinding.progressLayout.showContent();
+        mScroller.setLoading(false);
+        degrade(R.string.locate_failed);
     }
 
     private void setAdapter(Result result) {
@@ -194,7 +220,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (size > 0) addVideo(result);
         mScroller.endLoading(result);
         checkPosition(first);
-        // 先處理定位（可能釘頂或放開翻頁限制），再決定是否自動補一頁
+        // 先處理定位（可能釘頂），再決定是否自動補一頁
         handleTarget(result, first, size);
         checkMore(size);
     }
@@ -212,14 +238,19 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void checkMore(int count) {
-        // 只有「還沒定位出結果 / 釘頂 / 正在掃描」時暫停翻頁，命中後恢復正常翻頁
+        // 只有「正在掃描 / 首屏定位待命」時暫停翻頁；釘頂只是展示，命中或掃描結束後照常翻頁
         if (isPagingBlocked()) return;
         if (mScroller.isDisable() || count == 0 || mBinding.recycler.canScrollVertically(1) || mBinding.recycler.getScrollState() > 0 || isHome()) return;
         getVideo(getTypeId(), String.valueOf(mScroller.addPage()));
     }
 
+    /**
+     * 翻頁閘門：只有掃描中（含首屏定位待命）才擋，避免掃描請求與翻頁請求互相插隊。
+     * 釘頂卡片不參與：取消掃描 / 達到上限 / 切後台停掃後 mPin 仍在，
+     * 若把釘頂算進閘門，列表滾到底會永久不再載入，使用者會誤以為只有這幾頁。
+     */
     private boolean isPagingBlocked() {
-        return mTarget != null && (mTargetPending || mPin != null || mScanning);
+        return mScanning || mTargetPending;
     }
 
     private int findPosition() {
@@ -261,7 +292,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     @Override
     public void onLoadMore(String page) {
         if (isHome()) return;
-        // 釘頂或掃描中改由「繼續查找」串行掃描；命中後正常翻頁
+        // 只有掃描中才擋翻頁；釘頂不擋，取消/結束掃描後可繼續下拉翻頁
         if (isPagingBlocked()) return;
         mScroller.setLoading(true);
         getVideo(getTypeId(), page);
@@ -309,6 +340,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (!mScanning) return false;
         mScanning = false;
         Notify.show(R.string.locate_cancelled);
+        // 取消後已掃出的內容與釘頂都保留、翻頁也恢復；再給一次「繼續查找 / 打開詳情」，不留死路
+        showActions(R.string.locate_cancelled);
         return true;
     }
 
