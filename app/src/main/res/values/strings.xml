@@ -115,6 +115,7 @@
     <string name="locate_cancelled">Stopped looking</string>
     <string name="locate_found">Located from search results</string>
     <string name="locate_no_data">This category has no data</string>
+    <string name="locate_choose_candidate">Multiple matches, choose one to locate</string>
     <string name="locate_scan_end">Still not found after %1$d pages, target stays pinned</string>
 
     <!-- Dialog -->

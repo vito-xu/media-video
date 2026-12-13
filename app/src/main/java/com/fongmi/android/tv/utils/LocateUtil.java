@@ -51,8 +51,8 @@ public class LocateUtil {
             callback.onUnknown();
             return;
         }
-        viewModel.locateHome(site, result -> {
-            if (result.hasMsg()) {
+        viewModel.locateHome(site, (result, failed) -> {
+            if (failed) {
                 callback.onError();
                 return;
             }

@@ -114,6 +114,7 @@
     <string name="locate_cancelled">已取消查找</string>
     <string name="locate_found">已從搜尋結果定位</string>
     <string name="locate_no_data">該分類沒有資料</string>
+    <string name="locate_choose_candidate">名稱匹配到多個結果，請選擇要定位的片源</string>
     <string name="locate_scan_end">已查找 %1$d 頁仍未命中，目標保留在頂部</string>
 
     <!-- Dialog -->
