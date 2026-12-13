@@ -135,6 +135,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mExtends = getExtend();
         mTarget = getTarget();
         mTargetPending = mTarget != null;
+        // 首屏固定是第 1 頁，之後「繼續查找」從上次掃到的頁碼往後接
+        mScanPage = 1;
         setRecyclerView();
         setViewModel();
     }
@@ -192,8 +194,9 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (size > 0) addVideo(result);
         mScroller.endLoading(result);
         checkPosition(first);
-        checkMore(size);
+        // 先處理定位（可能釘頂或放開翻頁限制），再決定是否自動補一頁
         handleTarget(result, first, size);
+        checkMore(size);
     }
 
     private void addVideo(Result result) {
@@ -209,10 +212,14 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void checkMore(int count) {
-        // 定位模式下不自動翻頁，避免與串行掃描互相干擾
-        if (mTarget != null) return;
+        // 只有「還沒定位出結果 / 釘頂 / 正在掃描」時暫停翻頁，命中後恢復正常翻頁
+        if (isPagingBlocked()) return;
         if (mScroller.isDisable() || count == 0 || mBinding.recycler.canScrollVertically(1) || mBinding.recycler.getScrollState() > 0 || isHome()) return;
         getVideo(getTypeId(), String.valueOf(mScroller.addPage()));
+    }
+
+    private boolean isPagingBlocked() {
+        return mTarget != null && (mTargetPending || mPin != null || mScanning);
     }
 
     private int findPosition() {
@@ -254,8 +261,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     @Override
     public void onLoadMore(String page) {
         if (isHome()) return;
-        // 定位模式下改由「繼續查找」串行掃描
-        if (mTarget != null) return;
+        // 釘頂或掃描中改由「繼續查找」串行掃描；命中後正常翻頁
+        if (isPagingBlocked()) return;
         mScroller.setLoading(true);
         getVideo(getTypeId(), page);
     }
@@ -265,6 +272,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (item.isAction()) {
             mViewModel.action(getKey(), item.getAction());
         } else if (item.isFolder()) {
+            clearTarget();
             mPages.add(Page.get(item, findPosition()));
             getVideo(item.getVodId(), "1");
         } else {
@@ -368,13 +376,13 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void focusTarget(int index) {
-        mAdapter.setTargetKey(mTarget.key());
+        mAdapter.setTargetId(mTarget.getVodId());
         int position = index;
         mBinding.recycler.post(() -> scrollToPosition(position));
         Notify.show(R.string.locate_found);
         // 高亮與「來自搜索」標記 3 秒後淡出
         App.post(() -> {
-            if (mAdapter != null && mTarget != null) mAdapter.setTargetKey(null);
+            if (mAdapter != null && mTarget != null) mAdapter.setTargetId(null);
         }, 3 * 1000);
     }
 
@@ -382,7 +390,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         Site pinSite = Site.get(getKey(), ResUtil.getString(R.string.locate_from_search));
         mPin = mTarget.toVod(pinSite);
         mAdapter.addFirst(mPin);
-        mAdapter.setTargetKey(mTarget.key());
+        mAdapter.setTargetId(mTarget.getVodId());
         mBinding.recycler.post(() -> scrollToPosition(0));
         Notify.show(R.string.locate_not_found);
         showActions(R.string.locate_not_found);
@@ -403,8 +411,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (mScanning || mTarget == null) return;
         mScanning = true;
         mScanRequests = 0;
-        mScanPage = 1;
-        mScanSize = mAdapter.getItemCount();
+        mScanSize = 0;
         mScanDeadline = SystemClock.elapsedRealtime() + SCAN_TIMEOUT;
         nextScan();
     }
@@ -431,10 +438,12 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
             finishScan(false);
             return;
         }
-        mScanSize += page.size();
+        mScanSize += result.getList().size();
         int exact = TargetMatcher.indexExact(page, mTarget);
         List<Vod> candidates = exact >= 0 ? new ArrayList<>() : TargetMatcher.candidates(page, mTarget);
         appendDedup(page);
+        // 掃描用的是獨立頁碼，同步給正常翻頁計數，命中後滾到底能接著載入
+        mScroller.setPage(mScanPage);
         if (exact >= 0) {
             mScanning = false;
             removePin();
@@ -485,7 +494,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mScanning = false;
         if (!isAdded()) return;
         if (failed) Notify.show(R.string.locate_failed);
-        else Notify.show(ResUtil.getString(R.string.locate_scan_end, mScanRequests));
+        else Notify.show(ResUtil.getString(R.string.locate_scan_end, Math.max(1, mScanRequests)));
         showActions(failed ? R.string.locate_failed : R.string.locate_not_found);
     }
 
@@ -499,11 +508,11 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void degrade(int message) {
         mScanning = false;
         mTargetPending = false;
-        if (mAdapter != null) mAdapter.setTargetKey(null);
+        if (mAdapter != null) mAdapter.setTargetId(null);
         Notify.show(message);
         if (!isAdded()) return;
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.locate_failed)
+                .setTitle(R.string.locate_in_category)
                 .setMessage(message)
                 .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> {
                     openDetail();
@@ -523,7 +532,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mTarget = null;
         mPin = null;
         mTargetPending = false;
-        if (mAdapter != null) mAdapter.setTargetKey(null);
+        if (mAdapter != null) mAdapter.setTargetId(null);
     }
 
     @Override

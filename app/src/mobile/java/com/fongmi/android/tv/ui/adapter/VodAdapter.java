@@ -26,7 +26,7 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
     private final List<Vod> mItems;
     private final Style style;
     private final int[] size;
-    private String targetKey;
+    private String targetId;
 
     public VodAdapter(OnClickListener listener, Style style, int[] size) {
         this.mListener = listener;
@@ -76,15 +76,16 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
     }
 
     /**
-     * 目標高亮鍵（siteKey + vodId 複合鍵），null 表示清除高亮。
+     * 目標高亮的 vodId，null 表示清除高亮。
+     * 分類頁 item 沒有 site（siteKey 為空），同頁又是單站點，因此只比較 vodId。
      */
-    public void setTargetKey(String key) {
-        this.targetKey = key;
+    public void setTargetId(String vodId) {
+        this.targetId = vodId;
         notifyDataSetChanged();
     }
 
     private boolean isTarget(Vod item) {
-        return item != null && targetKey != null && targetKey.equals(item.getSiteKey() + "\u0000" + item.getVodId());
+        return item != null && targetId != null && targetId.equals(item.getVodId());
     }
 
     public void clear() {

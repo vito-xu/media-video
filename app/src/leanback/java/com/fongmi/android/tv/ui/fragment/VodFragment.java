@@ -149,6 +149,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mFilters = getFilter();
         mTarget = getTarget();
         mTargetPending = mTarget != null;
+        // 首屏固定是第 1 頁，之後「繼續查找」從上次掃到的頁碼往後接
+        mScanPage = 1;
         setRecyclerView();
         setViewModel();
         setFilters();
@@ -180,9 +182,10 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
             if (size > 0) addVideo(result);
             mScroller.endLoading(result);
             checkPosition(first);
+            // 先處理定位（釘頂時會擋翻頁，命中後放開），再決定是否自動補頁
+            handleTarget(result, first, size);
             checkMore(size);
             hideProgress();
-            handleTarget(result, first, size);
         });
     }
 
@@ -260,10 +263,14 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     }
 
     private void checkMore(int count) {
-        // 定位模式下不自動翻頁，避免行/列位置漂移與搶焦點
-        if (mTarget != null) return;
+        // 只有「還沒定位出結果 / 釘頂 / 正在掃描」時暫停翻頁，命中後恢復自動補頁
+        if (isPagingBlocked()) return;
         if (mScroller.isDisable() || count == 0 || mAdapter.size() >= 5) return;
         getVideo(getTypeId(), String.valueOf(mScroller.addPage()));
+    }
+
+    private boolean isPagingBlocked() {
+        return mTarget != null && (mTargetPending || mPinRow != null || mScanning);
     }
 
     private boolean checkLastSize(List<Vod> items, Style style) {
@@ -342,6 +349,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     public boolean goRoot() {
         if (mPages.isEmpty()) return false;
         mPages.clear();
+        clearTarget();
         getVideo();
         return true;
     }
@@ -351,6 +359,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         if (item.isAction()) {
             mViewModel.action(getKey(), item.getAction());
         } else if (item.isFolder()) {
+            clearTarget();
             mPages.add(Page.get(item, mBinding.recycler.getSelectedPosition()));
             mBinding.recycler.setMoveTop(false);
             getVideo(item.getVodId(), "1");
@@ -368,8 +377,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     @Override
     public void onLoadMore(String page) {
-        // 定位模式下改由「繼續查找」串行掃描
-        if (mTarget != null) return;
+        // 釘頂或掃描中改由「繼續查找」串行掃描；命中後正常翻頁
+        if (isPagingBlocked()) return;
         mScroller.setLoading(true);
         getVideo(getTypeId(), page);
     }
@@ -482,15 +491,34 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         int offset = mOpen ? mFilters.size() : 0;
         int position = offset + row;
         mFocusRunnable = () -> {
-            if (mBinding == null) return;
+            if (mBinding == null || !canTakeFocus()) return;
             mBinding.recycler.setSelectedPosition(position);
             App.post(() -> focusChild(position, col, 0), 200);
         };
         App.post(mFocusRunnable, 300);
     }
 
+    /**
+     * 定時落焦前確認使用者沒有自行操作：只要焦點不在目標內容列表裡，
+     * 就允許接手（初次進入時焦點還在 tab 列）；若使用者已進入內容列表則不再搶。
+     */
+    private boolean canTakeFocus() {
+        if (mBinding == null || getActivity() == null) return false;
+        View focus = getActivity().getCurrentFocus();
+        if (focus == null || focus == mBinding.recycler) return true;
+        View parent = focus;
+        while (parent != null) {
+            if (parent == mBinding.recycler) return false;
+            if (!(parent.getParent() instanceof View)) break;
+            parent = (View) parent.getParent();
+        }
+        return true;
+    }
+
     private void focusChild(int rowPosition, int col, int attempt) {
         if (mBinding == null) return;
+        // 重試前再確認一次，避免 250ms 後搶走使用者已經移動的焦點
+        if (attempt > 0 && !canTakeFocus()) return;
         RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(rowPosition);
         if (!(holder instanceof ItemBridgeAdapter.ViewHolder)) {
             if (attempt < 2) App.post(() -> focusChild(rowPosition, col, attempt + 1), 250);
@@ -540,8 +568,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         if (mScanning || mTarget == null) return;
         mScanning = true;
         mScanRequests = 0;
-        mScanPage = 1;
-        mScanSize = mTargetItems.size();
+        mScanSize = 0;
         mScanDeadline = SystemClock.elapsedRealtime() + SCAN_TIMEOUT;
         nextScan();
     }
@@ -572,6 +599,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         int exact = TargetMatcher.indexExact(page, mTarget);
         List<Vod> candidates = exact >= 0 ? new ArrayList<>() : TargetMatcher.candidates(page, mTarget);
         addVideo(result);
+        // 掃描用的是獨立頁碼，同步給正常翻頁計數，命中後滾到底能接著載入
+        mScroller.setPage(mScanPage);
         if (exact >= 0) {
             mScanning = false;
             removePin();
@@ -595,7 +624,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private void finishScan(boolean failed) {
         mScanning = false;
         if (failed) Notify.show(R.string.locate_failed);
-        else Notify.show(ResUtil.getString(R.string.locate_scan_end, mScanRequests));
+        else Notify.show(ResUtil.getString(R.string.locate_scan_end, Math.max(1, mScanRequests)));
         showActions(failed ? R.string.locate_failed : R.string.locate_not_found);
     }
 
@@ -612,7 +641,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         if (getActivity() == null || getActivity().isFinishing()) return;
         Notify.show(message);
         new MaterialAlertDialogBuilder(getActivity())
-                .setTitle(R.string.locate_failed)
+                .setTitle(R.string.locate_in_category)
                 .setMessage(message)
                 .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> {
                     openDetail();

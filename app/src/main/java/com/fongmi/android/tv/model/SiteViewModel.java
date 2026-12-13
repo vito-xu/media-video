@@ -360,22 +360,28 @@ public class SiteViewModel extends ViewModel {
 
     /**
      * 定位專用執行：逾時較短、串行，失敗只以 failed 旗標回報，不再依 msg 猜測。
+     * 執行緒池常駐（不再每次 shutdownNow），避免中斷後沒有回呼讓呼叫端卡在「查找中」。
      */
     private void executeLocate(Callable<Result> callable, LocateCallback callback) {
-        if (locateExecutor != null) locateExecutor.shutdownNow();
-        locateExecutor = Executors.newFixedThreadPool(2);
+        if (locateExecutor == null) locateExecutor = Executors.newFixedThreadPool(2);
         locateExecutor.execute(() -> {
             Result result;
             boolean failed = false;
             try {
-                if (Thread.interrupted()) return;
+                if (Thread.interrupted()) {
+                    App.post(() -> callback.onResult(Result.empty(), true));
+                    return;
+                }
                 result = locateExecutor.submit(callable).get(Constant.TIMEOUT_LOCATE, TimeUnit.MILLISECONDS);
                 if (result == null) {
                     result = Result.empty();
                     failed = true;
                 }
             } catch (Throwable e) {
-                if (e instanceof InterruptedException || Thread.interrupted()) return;
+                if (e instanceof InterruptedException || Thread.interrupted()) {
+                    App.post(() -> callback.onResult(Result.empty(), true));
+                    return;
+                }
                 e.printStackTrace();
                 result = Result.empty();
                 failed = true;
