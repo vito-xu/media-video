@@ -629,13 +629,17 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
      */
     private Episode findEpisodeByUrl(Flag flag, String url) {
         if (TextUtils.isEmpty(url)) return null;
-        String base = url.split("\\?")[0];
         for (Episode item : flag.getEpisodes()) if (url.equals(item.getUrl())) return item;
+        // 忽略 query 再匹配；只有 base 唯一时才接受，避免多集只差参数时选错集
+        String base = url.split("\\?")[0];
+        Episode match = null;
         for (Episode item : flag.getEpisodes()) {
             String itemUrl = item.getUrl();
-            if (!TextUtils.isEmpty(itemUrl) && base.equals(itemUrl.split("\\?")[0])) return item;
+            if (TextUtils.isEmpty(itemUrl) || !base.equals(itemUrl.split("\\?")[0])) continue;
+            if (match != null) return null;
+            match = item;
         }
-        return null;
+        return match;
     }
 
     private void setEpisodeActivated(Episode item) {
