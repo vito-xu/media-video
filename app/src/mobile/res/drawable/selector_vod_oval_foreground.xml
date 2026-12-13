@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 圓圖樣式的目標描邊：命中時用圓形白色描邊，否則沿用原本的圓形 ripple -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:drawable="@drawable/shape_vod_oval_target"
+        android:state_activated="true" />
+
+    <item android:drawable="@drawable/shape_vod_oval" />
+
+</selector>

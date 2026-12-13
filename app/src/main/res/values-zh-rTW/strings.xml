@@ -103,6 +103,20 @@
     <string name="search_suggest">建議</string>
     <string name="search_hot">熱搜</string>
 
+    <!-- 分類定位 -->
+    <string name="locate_in_category">在分類中定位</string>
+    <string name="locate_from_search">來自搜尋</string>
+    <string name="locate_no_clue">該站點未提供分類資訊</string>
+    <string name="locate_not_found">未在當前頁命中，已置頂</string>
+    <string name="locate_continue">繼續查找</string>
+    <string name="locate_open_detail">直接開啟詳情</string>
+    <string name="locate_failed">分類載入失敗</string>
+    <string name="locate_cancelled">已取消查找</string>
+    <string name="locate_found">已從搜尋結果定位</string>
+    <string name="locate_no_data">該分類沒有資料</string>
+    <string name="locate_choose_candidate">名稱匹配到多個結果，請選擇要定位的片源</string>
+    <string name="locate_scan_end">已查找 %1$d 頁仍未命中，目標保留在頂部</string>
+
     <!-- Dialog -->
     <string name="dialog_edit">修改</string>
     <string name="dialog_positive">確定</string>

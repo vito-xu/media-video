@@ -6,7 +6,7 @@
     android:layout_height="120dp"
     android:layout_margin="8dp"
     android:background="@drawable/shape_vod_list"
-    android:foreground="@drawable/shape_vod">
+    android:foreground="@drawable/selector_vod_foreground">
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/image"

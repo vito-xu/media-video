@@ -9,6 +9,8 @@ public class Constant {
     public static final int INTERVAL_TRAFFIC = 1000;
     //點播爬蟲時間
     public static final int TIMEOUT_VOD = 30 * 1000;
+    //分類定位時間（比一般點播更短，避免定位入口長時間等待）
+    public static final int TIMEOUT_LOCATE = 10 * 1000;
     //直播爬蟲時間
     public static final int TIMEOUT_LIVE = 30 * 1000;
     //節目爬蟲時間

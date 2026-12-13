@@ -26,6 +26,7 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
     private final List<Vod> mItems;
     private final Style style;
     private final int[] size;
+    private String targetId;
 
     public VodAdapter(OnClickListener listener, Style style, int[] size) {
         this.mListener = listener;
@@ -52,6 +53,41 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
         android.util.Log.d("ScrollTrace", "addAll pos=" + position + " count=" + items.size() + " total=" + mItems.size());
     }
 
+    /**
+     * 在列表最前面插入「來自搜尋」的釘頂卡片。
+     */
+    public void addFirst(Vod item) {
+        mItems.add(0, item);
+        notifyItemInserted(0);
+    }
+
+    public void removeAt(int position) {
+        if (position < 0 || position >= mItems.size()) return;
+        mItems.remove(position);
+        notifyItemRemoved(position);
+    }
+
+    public List<Vod> getItems() {
+        return mItems;
+    }
+
+    public int indexOf(Vod item) {
+        return mItems.indexOf(item);
+    }
+
+    /**
+     * 目標高亮的 vodId，null 表示清除高亮。
+     * 分類頁 item 沒有 site（siteKey 為空），同頁又是單站點，因此只比較 vodId。
+     */
+    public void setTargetId(String vodId) {
+        this.targetId = vodId;
+        notifyDataSetChanged();
+    }
+
+    private boolean isTarget(Vod item) {
+        return item != null && targetId != null && targetId.equals(item.getVodId());
+    }
+
     public void clear() {
         mItems.clear();
         notifyDataSetChanged();
@@ -69,7 +105,8 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull BaseVodHolder holder, int position) {
-        holder.initView(mItems.get(position));
+        Vod item = mItems.get(position);
+        holder.initView(item, isTarget(item));
     }
 
     @NonNull

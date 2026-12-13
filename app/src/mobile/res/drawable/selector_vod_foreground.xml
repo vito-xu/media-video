@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 目標卡片使用 activated 狀態顯示描邊，其餘狀態仍為原本的 ripple -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:drawable="@drawable/shape_vod_target"
+        android:state_activated="true" />
+
+    <item android:drawable="@drawable/shape_vod" />
+
+</selector>

@@ -6,8 +6,10 @@ import android.text.TextUtils;
 import android.view.View;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.gson.TypeIdAdapter;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.github.catvod.utils.Trans;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 
@@ -35,6 +37,10 @@ public class Vod implements Parcelable {
     @Element(name = "type", required = false)
     @SerializedName("type_name")
     private String typeName;
+
+    @SerializedName("type_id")
+    @JsonAdapter(TypeIdAdapter.class)
+    private String typeId;
 
     @Element(name = "pic", required = false)
     @SerializedName("vod_pic")
@@ -129,6 +135,22 @@ public class Vod implements Parcelable {
         return TextUtils.isEmpty(typeName) ? "" : typeName.trim();
     }
 
+    public void setTypeName(String typeName) {
+        this.typeName = typeName;
+    }
+
+    /**
+     * 分類 id，多數 JS 源不提供，type 1 採集站通常有。
+     * 缺失時回傳空字串，呼叫端需自行降級。
+     */
+    public String getTypeId() {
+        return TextUtils.isEmpty(typeId) ? "" : typeId.trim();
+    }
+
+    public void setTypeId(String typeId) {
+        this.typeId = typeId;
+    }
+
     public String getVodPic() {
         return TextUtils.isEmpty(vodPic) ? "" : vodPic.trim();
     }
@@ -141,12 +163,24 @@ public class Vod implements Parcelable {
         return TextUtils.isEmpty(vodRemarks) ? "" : vodRemarks.trim();
     }
 
+    public void setVodRemarks(String vodRemarks) {
+        this.vodRemarks = vodRemarks;
+    }
+
     public String getVodYear() {
         return TextUtils.isEmpty(vodYear) ? "" : vodYear.trim();
     }
 
+    public void setVodYear(String vodYear) {
+        this.vodYear = vodYear;
+    }
+
     public String getVodArea() {
         return TextUtils.isEmpty(vodArea) ? "" : vodArea.trim();
+    }
+
+    public void setVodArea(String vodArea) {
+        this.vodArea = vodArea;
     }
 
     public String getVodDirector() {
@@ -307,6 +341,7 @@ public class Vod implements Parcelable {
         dest.writeString(this.vodId);
         dest.writeString(this.vodName);
         dest.writeString(this.typeName);
+        dest.writeString(this.typeId);
         dest.writeString(this.vodPic);
         dest.writeString(this.vodRemarks);
         dest.writeString(this.vodYear);
@@ -331,6 +366,7 @@ public class Vod implements Parcelable {
         this.vodId = in.readString();
         this.vodName = in.readString();
         this.typeName = in.readString();
+        this.typeId = in.readString();
         this.vodPic = in.readString();
         this.vodRemarks = in.readString();
         this.vodYear = in.readString();
