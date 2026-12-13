@@ -19,9 +19,11 @@ import com.fongmi.android.tv.Product;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.Setting;
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.bean.Class;
 import com.fongmi.android.tv.bean.Collect;
 import com.fongmi.android.tv.bean.Hot;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.bean.SearchTarget;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Suggest;
 import com.fongmi.android.tv.bean.Vod;
@@ -39,12 +41,14 @@ import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.ui.custom.CustomTextListener;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
+import com.fongmi.android.tv.utils.LocateUtil;
 import com.fongmi.android.tv.utils.PauseExecutor;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.net.OkHttp;
 import com.google.android.flexbox.FlexDirection;
 import com.google.android.flexbox.FlexboxLayoutManager;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -278,7 +282,52 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
 
     @Override
     public boolean onLongClick(Vod item) {
-        return false;
+        if (item == null) return false;
+        // 長按搜尋結果：沿用現有 Dialog 樣式，加入「在分類中定位」，單擊仍進詳情
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(item.getVodName())
+                .setItems(new String[]{ResUtil.getString(R.string.locate_in_category)}, (dialog, which) -> locate(item))
+                .show();
+        return true;
+    }
+
+    private void locate(Vod item) {
+        SearchTarget target = SearchTarget.from(item);
+        Site site = VodConfig.get().getSite(target.getSiteKey());
+        if (site.getKey().isEmpty()) {
+            degrade(target, R.string.locate_no_clue);
+            return;
+        }
+        LocateUtil.resolve(mViewModel, site, target, new LocateUtil.Callback() {
+            @Override
+            public void onFound(Class type) {
+                if (isFinishing() || isDestroyed()) return;
+                FolderActivity.start(CollectActivity.this, target.getSiteKey(), Result.category(type), target);
+            }
+
+            @Override
+            public void onUnknown() {
+                degrade(target, R.string.locate_no_clue);
+            }
+
+            @Override
+            public void onError() {
+                degrade(target, R.string.locate_failed);
+            }
+        });
+    }
+
+    /**
+     * 拿不到分類線索或分類接口失敗時的顯式降級，不讓使用者停在空白頁。
+     */
+    private void degrade(SearchTarget target, int message) {
+        if (isFinishing() || isDestroyed()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.locate_in_category)
+                .setMessage(message)
+                .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> VideoActivity.collect(this, target.getSiteKey(), target.getVodId(), target.getVodName(), target.getPic()))
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.fongmi.android.tv.ui.fragment;
 
 import android.annotation.SuppressLint;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,7 +14,10 @@ import androidx.leanback.widget.FocusHighlight;
 import androidx.leanback.widget.HorizontalGridView;
 import androidx.leanback.widget.ItemBridgeAdapter;
 import androidx.leanback.widget.ListRow;
+import androidx.leanback.widget.ListRowPresenter;
+import androidx.leanback.widget.Presenter;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
@@ -23,6 +27,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Filter;
 import com.fongmi.android.tv.bean.Page;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.bean.SearchTarget;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Style;
 import com.fongmi.android.tv.bean.Value;
@@ -39,7 +44,9 @@ import com.fongmi.android.tv.ui.presenter.FilterPresenter;
 import com.fongmi.android.tv.ui.presenter.VodPresenter;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.TargetMatcher;
 import com.github.catvod.utils.Prefers;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.common.collect.Lists;
 
 import java.io.Serializable;
@@ -49,6 +56,12 @@ import java.util.List;
 
 public class VodFragment extends BaseFragment implements CustomScroller.Callback, VodPresenter.OnClickListener {
 
+    // 繼續查找的硬性上限：5 頁 / 300 條 / 8 秒，串行請求不併發
+    private static final int MAX_SCAN_PAGE = 5;
+    private static final int MAX_SCAN_ITEM = 300;
+    private static final long SCAN_TIMEOUT = 8 * 1000;
+    private static final long SCAN_INTERVAL = 300;
+
     private HashMap<String, String> mExtends;
     private FragmentVodBinding mBinding;
     private ArrayObjectAdapter mAdapter;
@@ -57,16 +70,31 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private SiteViewModel mViewModel;
     private List<Filter> mFilters;
     private List<Page> mPages;
+    private SearchTarget mTarget;
+    private ListRow mPinRow;
     private boolean mOpen;
+    private boolean mTargetPending;
+    private boolean mScanning;
+    private int mTargetCount;
+    private int mScanRequests;
+    private int mScanPage;
+    private int mScanSize;
+    private long mScanDeadline;
+    private Runnable mFocusRunnable;
     private Page mPage;
 
     public static VodFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder) {
+        return newInstance(key, typeId, style, extend, folder, null);
+    }
+
+    public static VodFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder, SearchTarget target) {
         Bundle args = new Bundle();
         args.putString("key", key);
         args.putString("typeId", typeId);
         args.putBoolean("folder", folder);
         args.putParcelable("style", style);
         args.putSerializable("extend", extend);
+        args.putParcelable("target", target);
         VodFragment fragment = new VodFragment();
         fragment.setArguments(args);
         return fragment;
@@ -78,6 +106,10 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     private String getTypeId() {
         return mPages.isEmpty() ? getArguments().getString("typeId") : getLastPage().getVodId();
+    }
+
+    private SearchTarget getTarget() {
+        return getArguments() == null ? null : getArguments().getParcelable("target");
     }
 
     private List<Filter> getFilter() {
@@ -115,6 +147,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mPages = new ArrayList<>();
         mExtends = getExtend();
         mFilters = getFilter();
+        mTarget = getTarget();
+        mTargetPending = mTarget != null;
         setRecyclerView();
         setViewModel();
         setFilters();
@@ -148,6 +182,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
             checkPosition(first);
             checkMore(size);
             hideProgress();
+            handleTarget(result, first, size);
         });
     }
 
@@ -197,6 +232,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     }
 
     private void checkMore(int count) {
+        // 定位模式下不自動翻頁，避免行/列位置漂移與搶焦點
+        if (mTarget != null) return;
         if (mScroller.isDisable() || count == 0 || mAdapter.size() >= 5) return;
         getVideo(getTypeId(), String.valueOf(mScroller.addPage()));
     }
@@ -251,12 +288,16 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     }
 
     public void toggleFilter(boolean open) {
+        // 切換篩選時清除目標，避免把釘頂列誤當成篩選列
+        if (mTarget != null) clearTarget();
         if (open) showFilter();
         else hideFilter();
         mOpen = open;
     }
 
     public void onRefresh() {
+        // 刷新時清除定位狀態，避免重新搶焦點
+        clearTarget();
         getVideo();
     }
 
@@ -299,6 +340,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     @Override
     public void onLoadMore(String page) {
+        // 定位模式下改由「繼續查找」串行掃描
+        if (mTarget != null) return;
         mScroller.setLoading(true);
         getVideo(getTypeId(), page);
     }
@@ -307,5 +350,191 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     public void setUserVisibleHint(boolean isVisibleToUser) {
         super.setUserVisibleHint(isVisibleToUser);
         if (mBinding != null && !isVisibleToUser) mBinding.recycler.moveToTop();
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        mScanning = false;
+        if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
+    }
+
+    /**
+     * 返回鍵優先取消掃描；取消成功時回傳 true，呼叫端不退出頁面。
+     */
+    public boolean cancelLocate() {
+        if (!mScanning) return false;
+        mScanning = false;
+        Notify.show(R.string.locate_cancelled);
+        return true;
+    }
+
+    // ===== 在分類中定位 =====
+
+    private void handleTarget(Result result, boolean first, int size) {
+        if (mTarget == null || !mTargetPending || !first) return;
+        mTargetPending = false;
+        if (result.hasMsg()) {
+            degrade(R.string.locate_failed);
+            return;
+        }
+        if (size == 0) {
+            degrade(R.string.locate_no_data);
+            return;
+        }
+        mTargetCount = size;
+        int index = TargetMatcher.indexOf(result.getList(), mTarget);
+        if (index >= 0) focusTarget(index, false);
+        else pinTarget();
+    }
+
+    private void focusTarget(int index, boolean pinned) {
+        int column = Math.max(1, Product.getColumn(getStyle()));
+        int row = pinned ? 0 : index / column;
+        int col = pinned ? 0 : index % column;
+        applyFocus(row, col);
+        Notify.show(pinned ? R.string.locate_not_found : R.string.locate_found);
+    }
+
+    /**
+     * 焦點順序：先選中目標列（tab 已由 VodActivity 率先選好），
+     * 等列佈局完成後再取該列的 HorizontalGridView，按列索引落焦點。
+     * 300ms 延遲刻意避開 VodActivity tab 切換的 100ms 延遲與 moveToTop()。
+     */
+    private void applyFocus(int row, int col) {
+        int offset = mOpen ? mFilters.size() : 0;
+        int position = offset + row;
+        mFocusRunnable = () -> {
+            if (mBinding == null) return;
+            mBinding.recycler.setSelectedPosition(position);
+            App.post(() -> focusChild(position, col, 0), 200);
+        };
+        App.post(mFocusRunnable, 300);
+    }
+
+    private void focusChild(int rowPosition, int col, int attempt) {
+        if (mBinding == null) return;
+        RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(rowPosition);
+        if (!(holder instanceof ItemBridgeAdapter.ViewHolder)) {
+            if (attempt < 2) App.post(() -> focusChild(rowPosition, col, attempt + 1), 250);
+            return;
+        }
+        Presenter.ViewHolder viewHolder = ((ItemBridgeAdapter.ViewHolder) holder).getViewHolder();
+        if (!(viewHolder instanceof ListRowPresenter.ViewHolder)) return;
+        HorizontalGridView grid = ((ListRowPresenter.ViewHolder) viewHolder).getGridView();
+        if (grid == null) return;
+        grid.setSelectedPosition(col);
+        grid.post(() -> {
+            if (grid.getLayoutManager() == null) return;
+            View child = grid.getLayoutManager().findViewByPosition(col);
+            if (child != null) child.requestFocus();
+            else if (attempt < 2) App.post(() -> focusChild(rowPosition, col, attempt + 1), 250);
+            else grid.requestFocus();
+        });
+    }
+
+    private void pinTarget() {
+        Vod pin = mTarget.toVod(Site.get(getKey(), ResUtil.getString(R.string.locate_from_search)));
+        ArrayObjectAdapter adapter = new ArrayObjectAdapter(new VodPresenter(this, Style.rect()));
+        adapter.add(pin);
+        mPinRow = new ListRow(adapter);
+        mAdapter.add(0, mPinRow);
+        focusTarget(0, true);
+        showActions(R.string.locate_not_found);
+    }
+
+    private void showActions(int message) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(R.string.locate_in_category)
+                .setMessage(message)
+                .setPositiveButton(R.string.locate_continue, (dialog, which) -> startScan())
+                .setNeutralButton(R.string.locate_open_detail, (dialog, which) -> openDetail())
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
+    }
+
+    private void startScan() {
+        if (mScanning || mTarget == null) return;
+        mScanning = true;
+        mScanRequests = 0;
+        mScanPage = 1;
+        mScanSize = mTargetCount;
+        mScanDeadline = SystemClock.elapsedRealtime() + SCAN_TIMEOUT;
+        nextScan();
+    }
+
+    private void nextScan() {
+        if (!mScanning || mTarget == null) return;
+        if (mScanRequests >= MAX_SCAN_PAGE || mScanSize >= MAX_SCAN_ITEM || SystemClock.elapsedRealtime() > mScanDeadline) {
+            finishScan(false);
+            return;
+        }
+        mScanRequests++;
+        mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, this::onScan);
+    }
+
+    private void onScan(Result result) {
+        if (!mScanning || mTarget == null || mBinding == null) return;
+        // 接口失敗或空結果：立即停止，不重試風暴
+        if (result.hasMsg() || result.getList().isEmpty()) {
+            finishScan(true);
+            return;
+        }
+        int local = TargetMatcher.indexOf(result.getList(), mTarget);
+        int index = mTargetCount + local;
+        mScanSize += result.getList().size();
+        mTargetCount += result.getList().size();
+        addVideo(result);
+        if (local >= 0) {
+            mScanning = false;
+            removePin();
+            focusTarget(index, false);
+            return;
+        }
+        App.post(this::nextScan, SCAN_INTERVAL);
+    }
+
+    private void finishScan(boolean failed) {
+        mScanning = false;
+        if (failed) Notify.show(R.string.locate_failed);
+        else Notify.show(ResUtil.getString(R.string.locate_scan_end, mScanRequests));
+        showActions(failed ? R.string.locate_failed : R.string.locate_not_found);
+    }
+
+    private void removePin() {
+        if (mPinRow == null) return;
+        int index = mAdapter.indexOf(mPinRow);
+        if (index >= 0) mAdapter.removeItems(index, 1);
+        mPinRow = null;
+    }
+
+    private void degrade(int message) {
+        mScanning = false;
+        mTargetPending = false;
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        Notify.show(message);
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(R.string.locate_failed)
+                .setMessage(message)
+                .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> {
+                    openDetail();
+                    if (getActivity() != null) getActivity().finish();
+                })
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
+    }
+
+    private void openDetail() {
+        if (mTarget == null || getActivity() == null) return;
+        VideoActivity.collect(getActivity(), mTarget.getSiteKey(), mTarget.getVodId(), mTarget.getVodName(), mTarget.getPic());
+    }
+
+    private void clearTarget() {
+        mScanning = false;
+        if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
+        removePin();
+        mTarget = null;
+        mTargetPending = false;
     }
 }

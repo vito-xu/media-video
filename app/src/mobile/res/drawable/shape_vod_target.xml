@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分類定位命中時的目標描邊，沿用既有白色 1.5dp 風格 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+
+    <corners android:radius="8dp" />
+
+    <stroke
+        android:width="1.5dp"
+        android:color="@color/white" />
+
+</shape>

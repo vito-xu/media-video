@@ -139,6 +139,25 @@ public class Result implements Parcelable {
         return result.trans();
     }
 
+    /**
+     * 用單一分類構造分類頁結果（供「在分類中定位」使用，不走首頁分類白名單）。
+     */
+    public static Result category(Class type) {
+        Result result = new Result();
+        result.setTypes(Arrays.asList(type));
+        return result;
+    }
+
+    /**
+     * 用分類 id/名稱構造單一分類，樣式交給站點預設值決定。
+     */
+    public static Result category(String typeId, String typeName) {
+        Class type = new Class();
+        type.setTypeId(typeId);
+        type.setTypeName(typeName);
+        return category(type);
+    }
+
     public static Result list(List<Vod> items) {
         Result result = new Result();
         result.setList(items);
