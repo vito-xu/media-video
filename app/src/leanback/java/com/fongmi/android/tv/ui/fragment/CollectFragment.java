@@ -15,8 +15,12 @@ import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.Product;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.bean.Class;
 import com.fongmi.android.tv.bean.Collect;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.bean.SearchTarget;
+import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.FragmentVodBinding;
 import com.fongmi.android.tv.model.SiteViewModel;
@@ -27,7 +31,9 @@ import com.fongmi.android.tv.ui.custom.CustomRowPresenter;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.ui.custom.CustomSelector;
 import com.fongmi.android.tv.ui.presenter.VodPresenter;
+import com.fongmi.android.tv.utils.LocateUtil;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.common.collect.Lists;
 
 import java.util.ArrayList;
@@ -123,7 +129,49 @@ public class CollectFragment extends BaseFragment implements CustomScroller.Call
 
     @Override
     public boolean onLongClick(Vod item) {
-        return false;
+        if (item == null) return false;
+        // 長按 OK 彈出選單：單擊仍是詳情，這裡提供「在分類中定位」
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(item.getVodName())
+                .setItems(new String[]{ResUtil.getString(R.string.locate_in_category)}, (dialog, which) -> locate(item))
+                .show();
+        return true;
+    }
+
+    private void locate(Vod item) {
+        SearchTarget target = SearchTarget.from(item);
+        Site site = VodConfig.get().getSite(target.getSiteKey());
+        if (site.getKey().isEmpty()) {
+            degrade(target, R.string.locate_no_clue);
+            return;
+        }
+        LocateUtil.resolve(mViewModel, site, target, new LocateUtil.Callback() {
+            @Override
+            public void onFound(Class type) {
+                if (getActivity() == null) return;
+                VodActivity.start(getActivity(), target.getSiteKey(), Result.category(type), target);
+            }
+
+            @Override
+            public void onUnknown() {
+                degrade(target, R.string.locate_no_clue);
+            }
+
+            @Override
+            public void onError() {
+                degrade(target, R.string.locate_failed);
+            }
+        });
+    }
+
+    private void degrade(SearchTarget target, int message) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(R.string.locate_in_category)
+                .setMessage(message)
+                .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> VideoActivity.collect(getActivity(), target.getSiteKey(), target.getVodId(), target.getVodName(), target.getPic()))
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
     }
 
     @Override

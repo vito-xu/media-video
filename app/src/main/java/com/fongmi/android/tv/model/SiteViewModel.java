@@ -47,6 +47,15 @@ public class SiteViewModel extends ViewModel {
     public MutableLiveData<Result> search;
     public MutableLiveData<Result> action;
     private ExecutorService executor;
+    private ExecutorService locateExecutor;
+
+    /**
+     * 定位專用回呼：成功、空資料、失敗都交由呼叫端區分，不再把失敗偽裝成空列表。
+     */
+    public interface LocateCallback {
+
+        void onResult(Result result);
+    }
 
     public SiteViewModel() {
         this.episode = new MutableLiveData<>();
@@ -61,53 +70,70 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void homeContent() {
-        execute(result, () -> {
-            Site site = VodConfig.get().getHome();
-            if (site.getType() == 3) {
-                Spider spider = site.recent().spider();
-                String homeContent = spider.homeContent(true);
-                SpiderDebug.log(homeContent);
-                Result result = Result.fromJson(homeContent);
-                if (result.getList().size() > 0) return result;
-                String homeVideoContent = spider.homeVideoContent();
-                SpiderDebug.log(homeVideoContent);
-                result.setList(Result.fromJson(homeVideoContent).getList());
-                return result;
-            } else if (site.getType() == 4) {
-                ArrayMap<String, String> params = new ArrayMap<>();
-                params.put("filter", "true");
-                String homeContent = call(site, params, false);
-                SpiderDebug.log(homeContent);
-                return Result.fromJson(homeContent);
-            } else {
-                String homeContent = OkHttp.newCall(site.getApi(), site.getHeaders()).execute().body().string();
-                SpiderDebug.log(homeContent);
-                return fetchPic(site, Result.fromType(site.getType(), homeContent));
-            }
-        });
+        execute(result, () -> loadHome(VodConfig.get().getHome()));
+    }
+
+    private Result loadHome(Site site) throws Exception {
+        if (site.getType() == 3) {
+            Spider spider = site.recent().spider();
+            String homeContent = spider.homeContent(true);
+            SpiderDebug.log(homeContent);
+            Result result = Result.fromJson(homeContent);
+            if (result.getList().size() > 0) return result;
+            String homeVideoContent = spider.homeVideoContent();
+            SpiderDebug.log(homeVideoContent);
+            result.setList(Result.fromJson(homeVideoContent).getList());
+            return result;
+        } else if (site.getType() == 4) {
+            ArrayMap<String, String> params = new ArrayMap<>();
+            params.put("filter", "true");
+            String homeContent = call(site, params, false);
+            SpiderDebug.log(homeContent);
+            return Result.fromJson(homeContent);
+        } else {
+            String homeContent = OkHttp.newCall(site.getApi(), site.getHeaders()).execute().body().string();
+            SpiderDebug.log(homeContent);
+            return fetchPic(site, Result.fromType(site.getType(), homeContent));
+        }
     }
 
     public void categoryContent(String key, String tid, String page, boolean filter, HashMap<String, String> extend) {
-        execute(result, () -> {
-            Site site = VodConfig.get().getSite(key);
-            if (site.getType() == 3) {
-                Spider spider = site.recent().spider();
-                String categoryContent = spider.categoryContent(tid, page, filter, extend);
-                SpiderDebug.log(categoryContent);
-                return Result.fromJson(categoryContent);
-            } else {
-                ArrayMap<String, String> params = new ArrayMap<>();
-                if (site.getType() == 1 && !extend.isEmpty()) params.put("f", App.gson().toJson(extend));
-                if (site.getType() == 4) params.put("ext", Util.base64(App.gson().toJson(extend), Util.URL_SAFE));
-                params.put("ac", site.getType() == 0 ? "videolist" : "detail");
-                params.put("t", tid);
-                params.put("pg", page);
-                String categoryContent = call(site, params, true);
-                SpiderDebug.log(categoryContent);
-                return Result.fromType(site.getType(), categoryContent);
-            }
-        });
+        execute(result, () -> loadCategory(VodConfig.get().getSite(key), tid, page, filter, extend));
     }
+
+    private Result loadCategory(Site site, String tid, String page, boolean filter, HashMap<String, String> extend) throws Exception {
+        if (site.getType() == 3) {
+            Spider spider = site.recent().spider();
+            String categoryContent = spider.categoryContent(tid, page, filter, extend);
+            SpiderDebug.log(categoryContent);
+            return Result.fromJson(categoryContent);
+        } else {
+            ArrayMap<String, String> params = new ArrayMap<>();
+            if (site.getType() == 1 && !extend.isEmpty()) params.put("f", App.gson().toJson(extend));
+            if (site.getType() == 4) params.put("ext", Util.base64(App.gson().toJson(extend), Util.URL_SAFE));
+            params.put("ac", site.getType() == 0 ? "videolist" : "detail");
+            params.put("t", tid);
+            params.put("pg", page);
+            String categoryContent = call(site, params, true);
+            SpiderDebug.log(categoryContent);
+            return Result.fromType(site.getType(), categoryContent);
+        }
+    }
+
+    /**
+     * 定位入口：載入指定站點的分類清單（用於 type 3/4 依分類名稱反查 id）。
+     */
+    public void locateHome(Site site, LocateCallback callback) {
+        executeLocate(() -> loadHome(site), callback);
+    }
+
+    /**
+     * 定位入口：單分類分頁，使用更短逾時，失敗時以 Result.error 明確回報。
+     */
+    public void locateCategory(String key, String tid, String page, HashMap<String, String> extend, LocateCallback callback) {
+        executeLocate(() -> loadCategory(VodConfig.get().getSite(key), tid, page, true, extend), callback);
+    }
+
 
     public void detailContent(String key, String id) {
         execute(result, () -> {
@@ -294,8 +320,31 @@ public class SiteViewModel extends ViewModel {
         });
     }
 
+    /**
+     * 定位專用執行：逾時較短、串行、失敗明確回報，避免被當成「分類沒資料」。
+     */
+    private void executeLocate(Callable<Result> callable, LocateCallback callback) {
+        if (locateExecutor != null) locateExecutor.shutdownNow();
+        locateExecutor = Executors.newFixedThreadPool(2);
+        locateExecutor.execute(() -> {
+            Result result;
+            try {
+                if (Thread.interrupted()) return;
+                result = locateExecutor.submit(callable).get(Constant.TIMEOUT_LOCATE, TimeUnit.MILLISECONDS);
+                if (result == null) result = Result.error(ResUtil.getString(R.string.locate_failed));
+            } catch (Throwable e) {
+                if (e instanceof InterruptedException || Thread.interrupted()) return;
+                e.printStackTrace();
+                result = Result.error(ResUtil.getString(R.string.locate_failed));
+            }
+            Result value = result;
+            App.post(() -> callback.onResult(value));
+        });
+    }
+
     @Override
     protected void onCleared() {
         if (executor != null) executor.shutdownNow();
+        if (locateExecutor != null) locateExecutor.shutdownNow();
     }
 }

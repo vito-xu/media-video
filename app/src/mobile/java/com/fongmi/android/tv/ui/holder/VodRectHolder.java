@@ -1,7 +1,10 @@
 package com.fongmi.android.tv.ui.holder;
 
+import android.view.View;
+
 import androidx.annotation.NonNull;
 
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.AdapterVodRectBinding;
 import com.fongmi.android.tv.ui.adapter.VodAdapter;
@@ -38,5 +41,15 @@ public class VodRectHolder extends BaseVodHolder {
         binding.getRoot().setOnClickListener(v -> listener.onItemClick(item));
         binding.getRoot().setOnLongClickListener(v -> listener.onLongClick(item));
         ImgUtil.rect(item.getVodName(), item.getVodPic(), binding.image);
+    }
+
+    @Override
+    public void initView(Vod item, boolean target) {
+        super.initView(item, target);
+        // 命中目標時短暫顯示「來自搜索」角標
+        if (target) {
+            binding.site.setText(R.string.locate_from_search);
+            binding.site.setVisibility(View.VISIBLE);
+        }
     }
 }

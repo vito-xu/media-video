@@ -104,6 +104,19 @@
     <string name="search_suggest">Suggest</string>
     <string name="search_hot">Hot</string>
 
+    <!-- Locate in category -->
+    <string name="locate_in_category">Locate in category</string>
+    <string name="locate_from_search">From search</string>
+    <string name="locate_no_clue">This site does not provide category information</string>
+    <string name="locate_not_found">Not found on the current page, pinned to top</string>
+    <string name="locate_continue">Keep looking</string>
+    <string name="locate_open_detail">Open details</string>
+    <string name="locate_failed">Failed to load this category</string>
+    <string name="locate_cancelled">Stopped looking</string>
+    <string name="locate_found">Located from search results</string>
+    <string name="locate_no_data">This category has no data</string>
+    <string name="locate_scan_end">Still not found after %1$d pages, target stays pinned</string>
+
     <!-- Dialog -->
     <string name="dialog_edit">Edit</string>
     <string name="dialog_positive">OK</string>

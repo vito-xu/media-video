@@ -23,6 +23,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Class;
 import com.fongmi.android.tv.bean.Filter;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.bean.SearchTarget;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.databinding.ActivityVodBinding;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -49,10 +50,18 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
     }
 
     public static void start(Activity activity, String key, Result result) {
+        start(activity, key, result, null);
+    }
+
+    /**
+     * 從搜尋結果打開單一分類頁，並把定位目標帶給內容頁。
+     */
+    public static void start(Activity activity, String key, Result result, SearchTarget target) {
         if (result == null || result.getTypes().isEmpty()) return;
         Intent intent = new Intent(activity, VodActivity.class);
         intent.putExtra("key", key);
         intent.putExtra("result", result);
+        if (target != null) intent.putExtra("target", target);
         for (Map.Entry<String, List<Filter>> entry : result.getFilters().entrySet()) Prefers.put("filter_" + key + "_" + entry.getKey(), App.gson().toJson(entry.getValue()));
         activity.startActivity(intent);
     }
@@ -63,6 +72,10 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
 
     private Result getResult() {
         return getIntent().getParcelableExtra("result");
+    }
+
+    private SearchTarget getTarget() {
+        return getIntent().getParcelableExtra("target");
     }
 
     private List<Filter> getFilter(String typeId) {
@@ -115,7 +128,8 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
 
     private void setTypes() {
         Result result = getResult();
-        result.setTypes(getTypes(result));
+        // 定位入口自帶單一分類，不走首頁分類白名單，避免被清空
+        if (getTarget() == null) result.setTypes(getTypes(result));
         for (Class item : result.getTypes()) item.setFilters(getFilter(item.getTypeId()));
         mAdapter.setItems(result.getTypes(), null);
     }
@@ -173,6 +187,8 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
 
     @Override
     public void onBackPressed() {
+        // 掃描中先用返回鍵取消掃描
+        if (getFragment().cancelLocate()) return;
         Class item = (Class) mAdapter.get(mBinding.pager.getCurrentItem());
         if (item.getFilter() != null && item.getFilter()) updateFilter(item);
         else if (getFragment().canBack()) getFragment().goBack();
@@ -189,7 +205,9 @@ public class VodActivity extends BaseActivity implements TypePresenter.OnClickLi
         @Override
         public Fragment getItem(int position) {
             Class type = (Class) mAdapter.get(position);
-            return VodFragment.newInstance(getKey(), type.getTypeId(), type.getStyle(), type.getExtend(false), "1".equals(type.getTypeFlag()));
+            // 只有目標分類頁需要帶定位目標
+            SearchTarget target = position == 0 ? getTarget() : null;
+            return VodFragment.newInstance(getKey(), type.getTypeId(), type.getStyle(), type.getExtend(false), "1".equals(type.getTypeFlag()), target);
         }
 
         @Override
