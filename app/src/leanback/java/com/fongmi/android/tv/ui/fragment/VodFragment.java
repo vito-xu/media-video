@@ -389,10 +389,15 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     }
 
     private void focusTarget(int index, boolean pinned) {
-        int column = Math.max(1, Product.getColumn(getStyle()));
-        int row = pinned ? 0 : index / column;
-        int col = pinned ? 0 : index % column;
-        applyFocus(row, col);
+        if (getStyle().isList()) {
+            // 列表樣式時每個資源就是一列，直接定位到該列
+            applyFocus(pinned ? 0 : index, 0);
+        } else {
+            int column = Math.max(1, Product.getColumn(getStyle()));
+            int row = pinned ? 0 : index / column;
+            int col = pinned ? 0 : index % column;
+            applyFocus(row, col);
+        }
         Notify.show(pinned ? R.string.locate_not_found : R.string.locate_found);
     }
 
@@ -420,7 +425,11 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
             return;
         }
         Presenter.ViewHolder viewHolder = ((ItemBridgeAdapter.ViewHolder) holder).getViewHolder();
-        if (!(viewHolder instanceof ListRowPresenter.ViewHolder)) return;
+        if (!(viewHolder instanceof ListRowPresenter.ViewHolder)) {
+            // 列表樣式：整列就是一個資源卡片，直接落焦點
+            viewHolder.view.requestFocus();
+            return;
+        }
         HorizontalGridView grid = ((ListRowPresenter.ViewHolder) viewHolder).getGridView();
         if (grid == null) return;
         grid.setSelectedPosition(col);
