@@ -453,9 +453,16 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         setPartAdapter(Part.get(item.getVodName()));
         mBinding.content.setMaxLines(getMaxLines());
         mBinding.video.requestFocus();
-        setArtwork(item.getVodPic());
         App.removeCallbacks(mR4);
         checkHistory(item);
+        // 没有剧集时播放器不会出画，改由 poster 显示封面；有剧集的源保持原有 setArtwork 流程
+        boolean empty = item.getVodFlags().isEmpty();
+        if (empty) {
+            setPoster(item.getVodPic());
+        } else {
+            clearPoster();
+            setArtwork(item.getVodPic());
+        }
         checkFlag(item);
         checkKeep();
     }
@@ -916,6 +923,28 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         App.post(mR2, 500);
     }
 
+    /**
+     * 没有剧集的详情页（如账号中心）不会触发播放，media3 的 PlayerView 不会绘制 defaultArtwork。
+     * 这里用普通 ImageView 显示封面，并收起播放器加载圈；有剧集的源保持原有行为不变。
+     */
+    private void setPoster(String url) {
+        hideProgress();
+        // 布局变体可能没有 poster，这里只做防崩溃，不能替代布局补齐
+        if (mBinding.poster == null) return;
+        if (TextUtils.isEmpty(url)) {
+            clearPoster();
+            return;
+        }
+        mBinding.poster.setVisibility(View.VISIBLE);
+        ImgUtil.poster(url, mBinding.poster);
+    }
+
+    private void clearPoster() {
+        if (mBinding.poster == null) return;
+        ImgUtil.poster("", mBinding.poster);
+        mBinding.poster.setVisibility(View.GONE);
+    }
+
     private void setArtwork(String url) {
         ImgUtil.load(url, R.drawable.radio, new CustomTarget<>() {
             @Override
@@ -1061,6 +1090,8 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
             case Player.STATE_READY:
                 stopSearch();
                 setMetadata();
+                // 正常出画后不再保留详情页封面；布局缺 poster 时也不影响播放
+                if (mBinding.poster != null) mBinding.poster.setVisibility(View.GONE);
                 hideProgress();
                 mPlayers.reset();
                 setDefaultTrack();
@@ -1107,6 +1138,11 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         if (isBackground()) return;
         if (event.getType() == ErrorEvent.Type.LINE) {
             onError(event);
+            return;
+        }
+        if (event.getType() == ErrorEvent.Type.FLAG) {
+            // 没有剧集不是播放失败，不能占用播放重试次数，否则连续进入会弹出错误页
+            onRefresh();
             return;
         }
         if (mPlayers.retried()) onError(event);

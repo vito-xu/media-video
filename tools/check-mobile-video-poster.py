@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-静态校验 mobile activity_video 布局变体与 poster 访问防护。
+静态校验 mobile/leanback activity_video 布局变体与 poster 访问防护。
 
 用法:
   python3 tools/check-mobile-video-poster.py
@@ -17,9 +17,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAYOUT_GLOB = os.path.join(ROOT, "app/src/mobile/res/layout*/activity_video.xml")
-VIDEO_ACTIVITY = os.path.join(ROOT, "app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java")
-IMG_UTIL = os.path.join(ROOT, "app/src/main/java/com/fongmi/android/tv/utils/ImgUtil.java")
+FLAVORS = ["mobile", "leanback"]
+POSTER_ID = "@+id/poster"
 POSTER_ATTRS = [
     'android:layout_width="match_parent"',
     'android:layout_height="match_parent"',
@@ -41,13 +40,17 @@ def fail_check(msg):
     print("FAIL: " + msg)
 
 
+def layout_files(flavor):
+    return sorted(glob.glob(os.path.join(ROOT, "app/src/" + flavor + "/res/layout*/activity_video.xml")))
+
+
 def check_layout(path):
     text = open(path, encoding="utf-8").read()
     rel = os.path.relpath(path, ROOT)
-    if 'android:id="@+id/poster"' not in text:
-        fail_check(rel + " 缺少 @+id/poster")
+    if POSTER_ID not in text:
+        fail_check(rel + " 缺少 " + POSTER_ID)
         return
-    poster_at = text.find('@+id/poster')
+    poster_at = text.find(POSTER_ID)
     exo_at = text.find('@+id/exo')
     widget_at = text.find('@+id/widget')
     if not (exo_at != -1 and exo_at < poster_at):
@@ -90,21 +93,22 @@ def method_body(java, signature):
     return "" if bounds is None else java[bounds[0]:bounds[1]]
 
 
-def check_java():
-    java = open(VIDEO_ACTIVITY, encoding="utf-8").read()
+def check_java(flavor):
+    path = os.path.join(ROOT, "app/src/" + flavor + "/java/com/fongmi/android/tv/ui/activity/VideoActivity.java")
+    rel = os.path.relpath(path, ROOT)
+    java = open(path, encoding="utf-8").read()
     for name in ("setPoster", "clearPoster"):
         body = method_body(java, "private void " + name + "(")
         if not body:
-            fail_check("VideoActivity." + name + " 未找到")
+            fail_check(rel + " 未找到 " + name)
             continue
         first = body.find("mBinding.poster")
         guard = body.find("mBinding.poster == null")
         if first != -1 and (guard == -1 or guard > first):
-            fail_check("VideoActivity." + name + " 在访问 mBinding.poster 前没有 null 防护")
+            fail_check(rel + " " + name + " 在访问 mBinding.poster 前没有 null 防护")
         else:
-            pass_check("VideoActivity." + name + " 有 mBinding.poster null 防护")
+            pass_check(rel + " " + name + " 有 mBinding.poster null 防护")
 
-    # setPoster/clearPoster 之外，所有直接访问都必须带行内 null 判断
     ranges = []
     for name in ("setPoster", "clearPoster"):
         bounds = method_range(java, "private void " + name + "(")
@@ -117,11 +121,11 @@ def check_java():
         line_end = java.find("\n", match.start())
         line = java[line_start:line_end].strip()
         if "mBinding.poster != null" not in line and "mBinding.poster == null" not in line:
-            fail_check("VideoActivity 存在未防护的 poster 访问: " + line)
+            fail_check(rel + " 存在未防护的 poster 访问: " + line)
             return
-    pass_check("VideoActivity 所有 mBinding.poster 访问均有 null 防护")
+    pass_check(rel + " 所有 mBinding.poster 访问均有 null 防护")
 
-    img = open(IMG_UTIL, encoding="utf-8").read()
+    img = open(os.path.join(ROOT, "app/src/main/java/com/fongmi/android/tv/utils/ImgUtil.java"), encoding="utf-8").read()
     body = method_body(img, "public static void poster(")
     if "if (view == null) return;" not in body:
         fail_check("ImgUtil.poster 缺少 view null 防护")
@@ -152,29 +156,30 @@ def check_apk(apk):
     entries = subprocess.check_output(["unzip", "-Z1", apk], text=True).splitlines()
     layouts = [e for e in entries if re.fullmatch(r"res/layout[^/]*/activity_video\.xml", e)]
     if not layouts:
-        fail_check("APK 中没有 activity_video 布局")
+        fail_check("APK 中没有 activity_video 布局: " + apk)
         return
     resources = subprocess.check_output([aapt2, "dump", "resources", apk], text=True, errors="replace")
     match = re.search(r"resource (0x[0-9a-fA-F]+) id/poster", resources)
     if not match:
-        fail_check("APK 资源中没有 id/poster")
+        fail_check("APK 资源中没有 id/poster: " + apk)
         return
     poster_id = match.group(1)
     for entry in sorted(layouts):
         tree = subprocess.check_output([aapt2, "dump", "xmltree", apk, "--file", entry], text=True, errors="replace")
         if poster_id not in tree:
-            fail_check(entry + " 中没有 poster 节点（" + poster_id + "）")
+            fail_check(apk + " :: " + entry + " 中没有 poster 节点（" + poster_id + "）")
         else:
-            pass_check(entry + " 含 poster 节点（" + poster_id + "）")
+            pass_check(apk + " :: " + entry + " 含 poster 节点（" + poster_id + "）")
 
 
 def main():
-    layouts = sorted(glob.glob(LAYOUT_GLOB))
-    if not layouts:
-        fail_check("没有找到 mobile activity_video 布局")
-    for layout in layouts:
-        check_layout(layout)
-    check_java()
+    for flavor in FLAVORS:
+        layouts = layout_files(flavor)
+        if not layouts:
+            fail_check(flavor + " 没有找到 activity_video 布局")
+        for layout in layouts:
+            check_layout(layout)
+        check_java(flavor)
     if len(sys.argv) > 1:
         check_apk(sys.argv[1])
     print("")

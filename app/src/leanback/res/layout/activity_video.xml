@@ -27,6 +27,17 @@
             android:layout_height="match_parent"
             app:surface_type="texture_view" />
 
+        <!-- 详情页封面。与 mobile 一致：空剧集时播放器不绘制 defaultArtwork，需要独立 ImageView。 -->
+        <ImageView
+            android:id="@+id/poster"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/black"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <include
             android:id="@+id/widget"
             layout="@layout/view_widget_vod"
