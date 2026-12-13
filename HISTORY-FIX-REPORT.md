@@ -29,6 +29,9 @@
 | `ff97d72` | `fix(history): 历史续播按自身 key 解析并在失效时提示` —— 手机/电视播放页、线路适配器、入口传参、中英文提示串。 |
 | `1f5513e` | `fix(history): 播放页内切换影片时清理上一条历史 key` —— 避免页内换片后续播错记录。 |
 | `0acacba` | `docs: 添加观看历史修复报告（方案、迁移与自验证据）`（不含代码逻辑）。 |
+| `e8043a6` / `ff42331` / `66d35a9` | 仅报告维护：PR 链接、最终 APK 校验值、残余风险补充。 |
+
+> PR 的完整提交列表以 <https://github.com/vito-xu/media-video/pull/4/commits> 为准；上述 docs 提交之后的报告微调同样只改本文档。
 
 已推送 `origin/vito-xu/history-fix` 并开 PR 到 `main`：<https://github.com/vito-xu/media-video/pull/4>（**未合并**，当前状态 `MERGEABLE / CLEAN`）。
 
