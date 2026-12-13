@@ -28,6 +28,17 @@
                 android:layout_height="match_parent"
                 app:surface_type="texture_view" />
 
+            <!-- 详情页封面。sw600dp 变体必须与默认布局保持一致，否则绑定为 null 会在详情页崩溃。 -->
+            <ImageView
+                android:id="@+id/poster"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/black"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+
             <include
                 android:id="@+id/widget"
                 layout="@layout/view_widget_vod"

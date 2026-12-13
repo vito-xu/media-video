@@ -67,6 +67,7 @@ public class ImgUtil {
 
     /** 详情页封面：保持 fitCenter，避免二维码等方图被 CENTER_CROP 裁掉。 */
     public static void poster(String url, ImageView view) {
+        if (view == null) return;
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.setImageDrawable(null);
         if (TextUtils.isEmpty(url)) return;

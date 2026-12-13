@@ -1007,6 +1007,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     private void setPoster(String url) {
         // 没有剧集的详情页不会再有播放加载，先收起播放器加载圈
         hideProgress();
+        // 布局变体可能没有 poster（例如新增了别的限定符），这里只做防崩溃，不能替代布局补齐
+        if (mBinding.poster == null) return;
         if (TextUtils.isEmpty(url)) {
             clearPoster();
             return;
@@ -1016,6 +1018,7 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     }
 
     private void clearPoster() {
+        if (mBinding.poster == null) return;
         ImgUtil.poster("", mBinding.poster);
         mBinding.poster.setVisibility(View.GONE);
     }
@@ -1176,8 +1179,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
                 stopSearch();
                 checkRotate();
                 setMetadata();
-                // 正常出画后不再保留详情页封面
-                mBinding.poster.setVisibility(View.GONE);
+                // 正常出画后不再保留详情页封面；布局缺 poster 时也不影响播放
+                if (mBinding.poster != null) mBinding.poster.setVisibility(View.GONE);
                 hideProgress();
                 mPlayers.reset();
                 setDefaultTrack();
