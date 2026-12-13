@@ -175,16 +175,16 @@ export JAVA_HOME=$HOME/jdks/jdk-17.0.20.1+1/Contents/Home
 ```text
 > Task :app:assembleMobileJavaArm64_v8aDebug
 > Task :app:assembleLeanbackJavaArm64_v8aDebug
-BUILD SUCCESSFUL in 4m 20s
+BUILD SUCCESSFUL in 2m 26s
 122 actionable tasks: 111 executed, 11 up-to-date
 ```
 
 APK（绝对路径）：
 
 - 手机：`/Users/xuyafeng/orca/workspaces/media-video/history-fix/app/build/outputs/apk/mobileJavaArm64_v8a/debug/mobile-java-arm64_v8a.apk`
-  - 28,372,704 bytes；MD5 `4954db6e533b90aa5ffa79b661b8fd48`
+  - 28,374,383 bytes；MD5 `23119ecc29df59965eafec0de489da1c`
 - 电视：`/Users/xuyafeng/orca/workspaces/media-video/history-fix/app/build/outputs/apk/leanbackJavaArm64_v8a/debug/leanback-java-arm64_v8a.apk`
-  - 28,902,163 bytes；MD5 `3653a2e1e514b348bef7fe5dcaa8f5d8`
+  - 28,903,865 bytes；MD5 `5ad873fe71a232d834c861b5e3803d2b`
 
 构建只有既有的 deprecation/unchecked 提示，无错误。
 
@@ -289,3 +289,61 @@ COUNT(*)=33，cid=3 剩 16（证明旧 cid 记录可删）
 - 本次只改了上述 tracked 文件；未触碰主 checkout、排查 worktree、其它活跃 worktree。
 - 未使用 Xiaomi Pad 真机；电视端未真机复现。
 - 无法在主机侧证明的部分（真机 UI、真实源端改名、真实旧库升级）均已明确标注，不声称「已修复」。
+
+## 九、返修记录：C8/C9 播放页提示不可见（P2-2）
+
+### 9.1 结论
+
+- **C9 确实从未弹出**：`Flag.find()` 自身有「单集直接返回该集 / position 兜底 / strict=false 返回第 0 集」等内部兜底，旧代码用 `episode == null` 判断是否 fallback，于是单集场景 `episode` 非空、`fallback=false`，C9 分支根本不执行；`if (episode.isActivated()) return` 又排在提示之前。
+- **C8 弹过但不可靠**：旧代码在 `onItemClick(history)`（起播、切全屏、窗口变化）之后才 `Notify.show`；`Notify` 是全局单例，下一条 Toast 会 cancel 上一条。模拟器上用临时 Toast 探针在旧时机调用，同一时刻截图里视图横幅可见、Toast 与 `dumpsys window` 的 Toast 窗口都不存在，复现了「旧 Toast 路径抓不到」。
+- 因此不是 QA 连拍的问题，而是「C9 没发 + C8 的 Toast 时机/单例 cancel 不可靠」。
+
+### 9.2 修复
+
+- 新增视图级提示 `PlayerHint`（`app/src/main/java/com/fongmi/android/tv/utils/PlayerHint.java`）：挂在 `android.R.id.content` 顶部居中，深色圆角背景，4 秒自动隐藏；`focusable=false`，不抢电视遥控焦点；随 Activity 视图存在，不依赖 Toast 窗口。
+- C9 判定改为 `matchesRemarks()`（按 `Flag.find` 的 rule1-rule4 判断是否真命中）+ URL 唯一匹配；`find` 走了内部兜底也置 `fallback=true`，提示在 `isActivated` 早退之前发出。
+- C8 提前到 `onItemClick(history)` 之前显示，避免被起播/转场吞掉。
+- 手机与 leanback 对齐；未改 P3-3/P3-4 行为，未新增字符串（复用已有 `history_flag_fallback` / `history_episode_fallback`）。
+
+关键行号（本次提交后）：
+
+| 端 | 内容 | 行号 |
+|---|---|---|
+| mobile | `seamless()` | 654–690 |
+| mobile | `matchesRemarks()` / `findEpisodeByUrl()` | 695–704 / 709–722 |
+| mobile | C8 提示 | 1120 |
+| leanback | `seamless()` | 602–638 |
+| leanback | `matchesRemarks()` / `findEpisodeByUrl()` | 643–652 / 657–670 |
+| leanback | C8 提示 | 1056 |
+| 共用 | `PlayerHint.show()` | 47–58 |
+
+### 9.3 运行时证据（AVD `tvbox28`，x86 API 28，leanback/mobile x86 Debug 包）
+
+- 证据目录：`/private/var/folders/5s/qrk_2_pn37j5lq3v84yl7f_40000gn/T/opencode/history-fix-evidence/`
+- 测试源：本机 `http://10.0.2.2:18080` 假采集源（多集 `第01-03集`、单集 `正片`）；历史记录用 `oldline/HD国语/第99集` 等制造线路名、集名失配。
+- 截图（绝对路径）：
+  - `emu-leanback-C8.png` / `emu-leanback-C8-final.png`：leanback 线路失效，显示「Original line is no longer available…」
+  - `emu-leanback-C9-single.png`：leanback 单集 `正片`、历史集名 `HD国语`，显示「Last episode not found. Starting from 正片.」
+  - `emu-leanback-id102.png`：leanback 多集无匹配 `第99集`，显示从 `第01集` 开始
+  - `emu-mobile-id100.png` / `emu-mobile-id101.png`：手机端 C8 / C9 同样可见
+  - `probe-toast-2s.png`：临时旧时机 Toast 探针，同一时刻只有视图横幅、没有 Toast
+  - `emu-leanback-id103.png`：集名/线路都匹配时无提示（无假阳性）
+- logcat 关键行：
+
+```text
+D PlayerHint: show: Original line is no longer available. Switched to another line.
+D HistoryHint: episode fallback: remarks=HD国语 matched=false episode=正片
+D PlayerHint: show: Last episode not found. Starting from 正片.
+D HistoryHint: episode fallback: remarks=第99集 matched=false episode=第01集
+```
+
+- `dumpsys activity activities`：`mResumedActivity: .../.ui.activity.VideoActivity`；`dumpsys window windows`：`mCurrentFocus=Window{... com.fongmi.android.tv/...VideoActivity}`，说明提示显示时播放页在前台。
+- 说明：模拟器为英文 locale，截图显示英文；中文串已存在于 `values-zh-rCN/zh-rTW`。
+
+### 9.4 仍需真机复验（手机端）
+
+1. 中文 locale 下 C8/C9 文案、字体大小与位置（模拟器只验了英文）。
+2. MIUI/全面屏/手势条/横竖屏切换下横幅可见性（本次用 AOSP x86 模拟器逼近，未用 Xiaomi Pad）。
+3. 播放页内切集/切线路、PiP、投屏时横幅不遮挡关键控件、不抢焦点。
+4. 电视盒子真机（本次仅 AVD `tvbox28`）的 D-pad 焦点与 4K/1080p 缩放表现。
+

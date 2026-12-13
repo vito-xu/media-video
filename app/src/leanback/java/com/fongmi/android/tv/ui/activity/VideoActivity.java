@@ -76,9 +76,11 @@ import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.KeyUtil;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.PlayerHint;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Traffic;
+import com.fongmi.android.tv.utils.Util;
 import com.github.bassaer.library.MDColor;
 import com.github.catvod.utils.Trans;
 import com.permissionx.guolindev.PermissionX;
@@ -130,6 +132,7 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     private Runnable mR3;
     private Runnable mR4;
     private Clock mClock;
+    private PlayerHint mHint;
     private View mFocus1;
     private View mFocus2;
 
@@ -291,6 +294,7 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     protected void initView() {
         mFrameParams = mBinding.video.getLayoutParams();
         mClock = Clock.create(mBinding.widget.clock);
+        mHint = PlayerHint.create(this);
         mKeyDown = CustomKeyDownVod.create(this);
         mPlayers = Players.create(this);
         mBroken = new ArrayList<>();
@@ -596,13 +600,26 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     }
 
     private void seamless(Flag flag) {
-        Episode episode = flag.find(mHistory.getVodRemarks(), getMark().isEmpty());
+        String remarks = mHistory.getVodRemarks();
+        // 以「记录里的集名/URL 是否真的匹配上」为准，而不是 Flag.find 有没有返回对象：
+        // find 内部还有「单集直接返回 / position 兜底 / strict=false 返回第 0 集」等路径。
+        boolean matched = matchesRemarks(flag, remarks);
+        Episode episode = flag.find(remarks, getMark().isEmpty());
         // 集名匹配不到时，先按历史保存的剧集 URL 匹配一次
-        if (episode == null) episode = findEpisodeByUrl(flag, mHistory.getEpisodeUrl());
+        if (!matched) {
+            Episode byUrl = findEpisodeByUrl(flag, mHistory.getEpisodeUrl());
+            if (byUrl != null) {
+                episode = byUrl;
+                matched = true;
+            }
+        }
         boolean fallback = false;
         // 仍匹配不到则回退首集，并明确提示，绝不静默 return
         if (episode == null && !flag.getEpisodes().isEmpty()) {
             episode = flag.getEpisodes().get(0);
+            fallback = true;
+        } else if (!matched) {
+            // find 走了内部兜底（如单集直接返回），同样算回退
             fallback = true;
         }
         if (episode == null) {
@@ -611,10 +628,27 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
             return;
         }
         setQualityVisible(episode.isActivated() && mQualityAdapter.getItemCount() > 1);
+        if (fallback) {
+            android.util.Log.d("HistoryHint", "episode fallback: remarks=" + remarks + " matched=" + matched + " episode=" + episode.getName());
+            mHint.show(getString(R.string.history_episode_fallback, episode.getName()));
+        }
         if (episode.isActivated()) return;
-        if (fallback) Notify.show(getString(R.string.history_episode_fallback, episode.getName()));
         mHistory.setVodRemarks(episode.getName());
         setEpisodeActivated(episode);
+    }
+
+    /**
+     * 历史集名是否真的命中当前线路的剧集（与 Flag.find 的匹配规则一致，但不含内部兜底）。
+     */
+    private boolean matchesRemarks(Flag flag, String remarks) {
+        int number = Util.getDigit(remarks);
+        for (Episode item : flag.getEpisodes()) if (item.rule1(remarks)) return true;
+        if (number != -1) for (Episode item : flag.getEpisodes()) if (item.rule2(number)) return true;
+        if (number == -1) {
+            for (Episode item : flag.getEpisodes()) if (item.rule3(remarks)) return true;
+            for (Episode item : flag.getEpisodes()) if (item.rule4(remarks)) return true;
+        }
+        return false;
     }
 
     /**
@@ -1018,9 +1052,9 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
         Flag history = mHistory.getFlag();
         boolean matched = false;
         for (int i = 0; i < mFlagAdapter.size(); i++) if (((Flag) mFlagAdapter.get(i)).equals(history)) matched = true;
+        // 先显示视图级提示，再起播：避免窗口转场把提示吞掉
+        if (!matched) mHint.show(getString(R.string.history_flag_fallback));
         setFlagActivated(history);
-        // 历史线路名在当前详情里已不存在：适配器会回退到首线路，这里补可见提示
-        if (!matched) Notify.show(R.string.history_flag_fallback);
         if (mHistory.isRevSort()) reverseEpisode(true);
     }
 
