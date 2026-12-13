@@ -15,8 +15,13 @@ public class Loader {
 
     @Keep
     private void init(Context context) {
-        if (!Python.isStarted()) Python.start(new AndroidPlatform(context));
-        app = Python.getInstance().getModule("app");
+        try {
+            if (!Python.isStarted()) Python.start(new AndroidPlatform(context));
+            app = Python.getInstance().getModule("app");
+        } catch (Throwable e) {
+            // 把启动失败原因带出去，交由 PyLoader 记录完整诊断日志
+            throw new IllegalStateException("Python 运行时启动失败", e);
+        }
     }
 
     @Keep

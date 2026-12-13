@@ -65,6 +65,14 @@ public class ImgUtil {
         else view.setImageResource(R.drawable.ic_img_error);
     }
 
+    /** 详情页封面：保持 fitCenter，避免二维码等方图被 CENTER_CROP 裁掉。 */
+    public static void poster(String url, ImageView view) {
+        view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        view.setImageDrawable(null);
+        if (TextUtils.isEmpty(url)) return;
+        Glide.with(App.get()).asBitmap().load(getUrl(url)).placeholder(R.drawable.ic_img_loading).error(R.drawable.ic_img_error).skipMemoryCache(true).dontAnimate().signature(getSignature(url)).into(view);
+    }
+
     public static void loadLive(String url, ImageView view) {
         view.setVisibility(TextUtils.isEmpty(url) ? View.GONE : View.VISIBLE);
         if (TextUtils.isEmpty(url)) view.setImageResource(R.drawable.ic_img_empty);

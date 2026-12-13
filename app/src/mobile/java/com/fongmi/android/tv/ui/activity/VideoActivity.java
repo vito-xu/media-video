@@ -470,9 +470,16 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mBinding.contentLayout.setVisibility(mBinding.content.getVisibility());
         mFlagAdapter.addAll(item.getVodFlags());
         setOther(mBinding.other, item);
-        setArtwork(item.getVodPic());
         App.removeCallbacks(mR4);
         checkHistory(item);
+        // 没有剧集时播放器不会出画，改由 poster 显示封面；有剧集的源保持原有 setArtwork 流程
+        boolean empty = item.getVodFlags().isEmpty();
+        if (empty) {
+            setPoster(item.getVodPic());
+        } else {
+            clearPoster();
+            setArtwork(item.getVodPic());
+        }
         checkFlag(item);
         checkKeepImg();
     }
@@ -993,6 +1000,26 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         App.post(mR1, Constant.INTERVAL_HIDE);
     }
 
+    /**
+     * 没有剧集的详情页（如账号中心）不会触发播放，media3 的 PlayerView 不会绘制 defaultArtwork。
+     * 这里用普通 ImageView 显示封面，并收起播放器加载圈；有剧集的源保持原有行为不变。
+     */
+    private void setPoster(String url) {
+        // 没有剧集的详情页不会再有播放加载，先收起播放器加载圈
+        hideProgress();
+        if (TextUtils.isEmpty(url)) {
+            clearPoster();
+            return;
+        }
+        mBinding.poster.setVisibility(View.VISIBLE);
+        ImgUtil.poster(url, mBinding.poster);
+    }
+
+    private void clearPoster() {
+        ImgUtil.poster("", mBinding.poster);
+        mBinding.poster.setVisibility(View.GONE);
+    }
+
     private void setArtwork(String url) {
         ImgUtil.load(url, R.drawable.radio, new CustomTarget<>() {
             @Override
@@ -1149,6 +1176,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
                 stopSearch();
                 checkRotate();
                 setMetadata();
+                // 正常出画后不再保留详情页封面
+                mBinding.poster.setVisibility(View.GONE);
                 hideProgress();
                 mPlayers.reset();
                 setDefaultTrack();
@@ -1206,6 +1235,11 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         if (isRedirect()) return;
         if (event.getType() == ErrorEvent.Type.LINE) {
             onError(event);
+            return;
+        }
+        if (event.getType() == ErrorEvent.Type.FLAG) {
+            // 没有剧集不是播放失败，不能占用播放重试次数，否则连续进入会弹出错误页
+            onRefresh();
             return;
         }
         if (mPlayers.retried()) onError(event);

@@ -21,6 +21,18 @@
             android:layout_height="match_parent"
             app:surface_type="texture_view" />
 
+        <!-- 详情页封面。媒体库在播放器没有轨道时会隐藏 defaultArtwork，
+             用独立的 ImageView 才能在没有剧集的详情页（如账号中心二维码）显示封面。 -->
+        <ImageView
+            android:id="@+id/poster"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/black"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <include
             android:id="@+id/widget"
             layout="@layout/view_widget_vod"
