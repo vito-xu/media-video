@@ -309,17 +309,62 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void handleTarget(Result result, boolean first, int size) {
         if (mTarget == null || !mTargetPending || !first) return;
         mTargetPending = false;
-        if (result.hasMsg()) {
-            degrade(R.string.locate_failed);
-            return;
-        }
         if (size == 0) {
             degrade(R.string.locate_no_data);
             return;
         }
-        int index = TargetMatcher.indexOf(result.getList(), mTarget);
-        if (index >= 0) focusTarget(index);
-        else pinTarget();
+        int exact = TargetMatcher.indexExact(result.getList(), mTarget);
+        if (exact >= 0) {
+            focusTarget(exact);
+            return;
+        }
+        List<Vod> candidates = TargetMatcher.candidates(result.getList(), mTarget);
+        if (candidates.size() == 1) {
+            focusCandidate(candidates.get(0));
+        } else if (candidates.size() > 1) {
+            // 名稱兜底多候選：讓使用者確認，不自動跳疑似項
+            showCandidates(candidates, false);
+        } else {
+            pinTarget();
+        }
+    }
+
+    private void focusCandidate(Vod item) {
+        int index = mAdapter.indexOf(item);
+        if (index < 0) {
+            pinTarget();
+            return;
+        }
+        focusTarget(index);
+    }
+
+    private void showCandidates(List<Vod> candidates, boolean pinned) {
+        if (!isAdded()) return;
+        List<Vod> items = candidates.size() > 10 ? candidates.subList(0, 10) : candidates;
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) labels[i] = candidateLabel(items.get(i));
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.locate_choose_candidate)
+                .setItems(labels, (dialog, which) -> {
+                    if (mTarget == null) return;
+                    removePin();
+                    focusCandidate(items.get(which));
+                })
+                .setNegativeButton(R.string.dialog_negative, (dialog, which) -> {
+                    if (mTarget == null) return;
+                    // 取消候選：回到「未命中 / 直接打開詳情」狀態
+                    if (pinned) showActions(R.string.locate_not_found);
+                    else pinTarget();
+                })
+                .show();
+    }
+
+    private String candidateLabel(Vod item) {
+        StringBuilder builder = new StringBuilder(item.getVodName());
+        if (!item.getVodYear().isEmpty()) builder.append(" · ").append(item.getVodYear());
+        String extra = item.getVodRemarks().isEmpty() ? item.getVodArea() : item.getVodRemarks();
+        if (!extra.isEmpty()) builder.append(" · ").append(extra);
+        return builder.toString();
     }
 
     private void focusTarget(int index) {
@@ -374,25 +419,66 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, this::onScan);
     }
 
-    private void onScan(Result result) {
+    private void onScan(Result result, boolean failed) {
         if (!mScanning || mTarget == null || mBinding == null) return;
-        // 接口失敗或空結果：立即停止，不重試風暴
-        if (result.hasMsg() || result.getList().isEmpty()) {
+        // 逾時/網路/解析失敗：立即停止，保留已載入內容
+        if (failed) {
             finishScan(true);
             return;
         }
-        mScanSize += result.getList().size();
-        int local = TargetMatcher.indexOf(result.getList(), mTarget);
-        Vod hit = local < 0 ? null : result.getList().get(local);
-        mAdapter.addAll(result.getList());
-        if (hit != null) {
+        List<Vod> page = result.getList();
+        if (page.isEmpty()) {
+            finishScan(false);
+            return;
+        }
+        mScanSize += page.size();
+        int exact = TargetMatcher.indexExact(page, mTarget);
+        List<Vod> candidates = exact >= 0 ? new ArrayList<>() : TargetMatcher.candidates(page, mTarget);
+        appendDedup(page);
+        if (exact >= 0) {
             mScanning = false;
             removePin();
-            int index = mAdapter.indexOf(hit);
-            if (index >= 0) focusTarget(index);
+            focusCandidate(page.get(exact));
+            return;
+        }
+        if (candidates.size() == 1) {
+            mScanning = false;
+            removePin();
+            focusCandidate(candidates.get(0));
+            return;
+        }
+        if (candidates.size() > 1) {
+            mScanning = false;
+            showCandidates(candidates, mPin != null);
             return;
         }
         App.post(this::nextScan, SCAN_INTERVAL);
+    }
+
+    /**
+     * 掃描追加時以 siteKey + vodId 去重，避免同一條跨頁重複展示（釘頂卡片不參與）。
+     */
+    private void appendDedup(List<Vod> items) {
+        List<Vod> add = new ArrayList<>();
+        for (Vod item : items) if (!exists(item) && !exists(add, item)) add.add(item);
+        if (!add.isEmpty()) mAdapter.addAll(add);
+    }
+
+    private boolean exists(Vod item) {
+        for (Vod exist : mAdapter.getItems()) {
+            if (exist == mPin) continue;
+            if (sameKey(exist, item)) return true;
+        }
+        return false;
+    }
+
+    private boolean exists(List<Vod> items, Vod item) {
+        for (Vod exist : items) if (sameKey(exist, item)) return true;
+        return false;
+    }
+
+    private boolean sameKey(Vod a, Vod b) {
+        return a.getSiteKey().equals(b.getSiteKey()) && a.getVodId().equals(b.getVodId());
     }
 
     private void finishScan(boolean failed) {

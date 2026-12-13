@@ -26,6 +26,8 @@ import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
 import com.github.catvod.utils.Util;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -50,11 +52,11 @@ public class SiteViewModel extends ViewModel {
     private ExecutorService locateExecutor;
 
     /**
-     * 定位專用回呼：成功、空資料、失敗都交由呼叫端區分，不再把失敗偽裝成空列表。
+     * 定位專用回呼：failed 表示逾時/網路/解析失敗，空列表只代表「這頁沒有資料」。
      */
     public interface LocateCallback {
 
-        void onResult(Result result);
+        void onResult(Result result, boolean failed);
     }
 
     public SiteViewModel() {
@@ -98,15 +100,15 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void categoryContent(String key, String tid, String page, boolean filter, HashMap<String, String> extend) {
-        execute(result, () -> loadCategory(VodConfig.get().getSite(key), tid, page, filter, extend));
+        execute(result, () -> loadCategory(VodConfig.get().getSite(key), tid, page, filter, extend, false));
     }
 
-    private Result loadCategory(Site site, String tid, String page, boolean filter, HashMap<String, String> extend) throws Exception {
+    private Result loadCategory(Site site, String tid, String page, boolean filter, HashMap<String, String> extend, boolean strict) throws Exception {
         if (site.getType() == 3) {
             Spider spider = site.recent().spider();
             String categoryContent = spider.categoryContent(tid, page, filter, extend);
             SpiderDebug.log(categoryContent);
-            return Result.fromJson(categoryContent);
+            return parseCategory(site.getType(), categoryContent, strict);
         } else {
             ArrayMap<String, String> params = new ArrayMap<>();
             if (site.getType() == 1 && !extend.isEmpty()) params.put("f", App.gson().toJson(extend));
@@ -114,24 +116,60 @@ public class SiteViewModel extends ViewModel {
             params.put("ac", site.getType() == 0 ? "videolist" : "detail");
             params.put("t", tid);
             params.put("pg", page);
-            String categoryContent = call(site, params, true);
+            String categoryContent = strict ? callChecked(site, params, true) : call(site, params, true);
             SpiderDebug.log(categoryContent);
-            return Result.fromType(site.getType(), categoryContent);
+            return parseCategory(site.getType(), categoryContent, strict);
         }
+    }
+
+    /**
+     * 嚴格模式（定位專用）才把「空回應、沒有 list 欄位、非 2xx」視為失敗；
+     * 一般分類頁維持原本「空列表即空資料」的行為，避免影響既有頁面。
+     */
+    private Result parseCategory(int type, String content, boolean strict) throws Exception {
+        if (!strict) return Result.fromType(type, content);
+        if (TextUtils.isEmpty(content)) throw new IOException("empty category response");
+        if (!hasListField(type, content)) throw new IOException("category response has no list field");
+        return Result.fromType(type, content);
+    }
+
+    private boolean hasListField(int type, String content) {
+        // type 0 是 XML，直接找 list 標籤
+        if (type == 0) return content.contains("<list");
+        try {
+            JsonElement element = JsonParser.parseString(content);
+            return element.isJsonObject() && element.getAsJsonObject().has("list");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String callChecked(Site site, ArrayMap<String, String> params, boolean limit) throws IOException {
+        Call call = fetchExt(site, params, limit).length() <= 1000 ? OkHttp.newCall(site.getApi(), site.getHeaders(), params) : OkHttp.newCall(site.getApi(), site.getHeaders(), OkHttp.toBody(params));
+        Response response = call.execute();
+        if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
+        return response.body().string();
     }
 
     /**
      * 定位入口：載入指定站點的分類清單（用於 type 3/4 依分類名稱反查 id）。
      */
     public void locateHome(Site site, LocateCallback callback) {
-        executeLocate(() -> loadHome(site), callback);
+        executeLocate(() -> loadHomeChecked(site), callback);
+    }
+
+    private Result loadHomeChecked(Site site) throws Exception {
+        Result result = loadHome(site);
+        // 完全沒有分類也沒有內容，代表回應為空或解析失敗
+        if (result == null || (result.getTypes().isEmpty() && result.getList().isEmpty())) throw new IOException("empty home response");
+        return result;
     }
 
     /**
-     * 定位入口：單分類分頁，使用更短逾時，失敗時以 Result.error 明確回報。
+     * 定位入口：單分類分頁，使用更短逾時，並以 failed 旗標明確回報失敗。
      */
     public void locateCategory(String key, String tid, String page, HashMap<String, String> extend, LocateCallback callback) {
-        executeLocate(() -> loadCategory(VodConfig.get().getSite(key), tid, page, true, extend), callback);
+        executeLocate(() -> loadCategory(VodConfig.get().getSite(key), tid, page, true, extend, true), callback);
     }
 
 
@@ -321,24 +359,30 @@ public class SiteViewModel extends ViewModel {
     }
 
     /**
-     * 定位專用執行：逾時較短、串行、失敗明確回報，避免被當成「分類沒資料」。
+     * 定位專用執行：逾時較短、串行，失敗只以 failed 旗標回報，不再依 msg 猜測。
      */
     private void executeLocate(Callable<Result> callable, LocateCallback callback) {
         if (locateExecutor != null) locateExecutor.shutdownNow();
         locateExecutor = Executors.newFixedThreadPool(2);
         locateExecutor.execute(() -> {
             Result result;
+            boolean failed = false;
             try {
                 if (Thread.interrupted()) return;
                 result = locateExecutor.submit(callable).get(Constant.TIMEOUT_LOCATE, TimeUnit.MILLISECONDS);
-                if (result == null) result = Result.error(ResUtil.getString(R.string.locate_failed));
+                if (result == null) {
+                    result = Result.empty();
+                    failed = true;
+                }
             } catch (Throwable e) {
                 if (e instanceof InterruptedException || Thread.interrupted()) return;
                 e.printStackTrace();
-                result = Result.error(ResUtil.getString(R.string.locate_failed));
+                result = Result.empty();
+                failed = true;
             }
             Result value = result;
-            App.post(() -> callback.onResult(value));
+            boolean fail = failed;
+            App.post(() -> callback.onResult(value, fail));
         });
     }
 

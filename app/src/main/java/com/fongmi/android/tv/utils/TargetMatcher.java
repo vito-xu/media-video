@@ -3,17 +3,22 @@ package com.fongmi.android.tv.utils;
 import com.fongmi.android.tv.bean.SearchTarget;
 import com.fongmi.android.tv.bean.Vod;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 分類頁中的目標比對。
  * 1. 先用 siteKey + vodId 複合鍵精確命中。
  * 2. 沒有 id 命中時才做名稱兜底，且必須年份/備註/地區相容。
- * 3. 多個候選一律視為未命中（不自動跳到疑似項），由使用者自行判斷。
+ * 3. 名稱兜底命中多個時不自動跳轉，交由呼叫端讓使用者確認。
  */
 public class TargetMatcher {
 
     private static final String PUNCTUATION = "[\\s\\u3000·・:：\\-—_()（）\\[\\]【】,.，。!！?？'\"]";
+
+    public static String key(Vod item) {
+        return item == null ? "" : item.getSiteKey() + "\u0000" + item.getVodId();
+    }
 
     public static boolean same(Vod item, SearchTarget target) {
         if (item == null || target == null) return false;
@@ -22,19 +27,35 @@ public class TargetMatcher {
     }
 
     /**
-     * @return 命中索引；未命中或候選不明確時回傳 -1
+     * 複合鍵精確命中索引，未命中回傳 -1。
      */
-    public static int indexOf(List<Vod> items, SearchTarget target) {
+    public static int indexExact(List<Vod> items, SearchTarget target) {
         if (items == null || target == null) return -1;
         for (int i = 0; i < items.size(); i++) if (same(items.get(i), target)) return i;
-        int found = -1;
-        for (int i = 0; i < items.size(); i++) {
-            if (!nameHit(items.get(i), target)) continue;
-            if (found >= 0) return -1;
-            found = i;
-        }
-        return found;
+        return -1;
     }
+
+    /**
+     * 名稱兜底候選，按原列表順序、以複合鍵去重；可能為空、單一或多個。
+     */
+    public static List<Vod> candidates(List<Vod> items, SearchTarget target) {
+        List<Vod> result = new ArrayList<>();
+        if (items == null || target == null) return result;
+        for (Vod item : items) {
+            if (!nameHit(item, target)) continue;
+            String key = key(item);
+            boolean exists = false;
+            for (Vod exist : result) {
+                if (key.equals(key(exist))) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) result.add(item);
+        }
+        return result;
+    }
+
 
     private static boolean nameHit(Vod item, SearchTarget target) {
         String name = normalize(item.getVodName());

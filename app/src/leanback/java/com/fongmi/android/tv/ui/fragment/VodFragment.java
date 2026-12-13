@@ -72,10 +72,10 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private List<Page> mPages;
     private SearchTarget mTarget;
     private ListRow mPinRow;
+    private final List<Vod> mTargetItems = new ArrayList<>();
     private boolean mOpen;
     private boolean mTargetPending;
     private boolean mScanning;
-    private int mTargetCount;
     private int mScanRequests;
     private int mScanPage;
     private int mScanSize;
@@ -219,8 +219,36 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     private void addVideo(Result result) {
         Style style = result.getStyle(getStyle());
-        if (style.isList()) mAdapter.addAll(mAdapter.size(), result.getList());
-        else addGrid(result.getList(), style);
+        List<Vod> items = result.getList();
+        if (mTarget != null) {
+            // 定位模式下以 siteKey + vodId 去重，避免跨頁重複展示，並記錄自然順序供行列定位
+            List<Vod> filtered = new ArrayList<>();
+            for (Vod item : items) if (!targetExists(item) && !targetExists(filtered, item)) filtered.add(item);
+            if (filtered.isEmpty()) return;
+            mTargetItems.addAll(filtered);
+            items = filtered;
+        }
+        if (style.isList()) mAdapter.addAll(mAdapter.size(), items);
+        else addGrid(items, style);
+    }
+
+    private boolean targetExists(Vod item) {
+        for (Vod exist : mTargetItems) if (sameKey(exist, item)) return true;
+        return false;
+    }
+
+    private boolean targetExists(List<Vod> items, Vod item) {
+        for (Vod exist : items) if (sameKey(exist, item)) return true;
+        return false;
+    }
+
+    private boolean sameKey(Vod a, Vod b) {
+        return a.getSiteKey().equals(b.getSiteKey()) && a.getVodId().equals(b.getVodId());
+    }
+
+    private int targetIndexOf(Vod item) {
+        for (int i = 0; i < mTargetItems.size(); i++) if (sameKey(mTargetItems.get(i), item)) return i;
+        return -1;
     }
 
     private void checkPosition(boolean first) {
@@ -374,18 +402,62 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private void handleTarget(Result result, boolean first, int size) {
         if (mTarget == null || !mTargetPending || !first) return;
         mTargetPending = false;
-        if (result.hasMsg()) {
-            degrade(R.string.locate_failed);
-            return;
-        }
         if (size == 0) {
             degrade(R.string.locate_no_data);
             return;
         }
-        mTargetCount = size;
-        int index = TargetMatcher.indexOf(result.getList(), mTarget);
-        if (index >= 0) focusTarget(index, false);
-        else pinTarget();
+        int exact = TargetMatcher.indexExact(result.getList(), mTarget);
+        if (exact >= 0) {
+            focusItem(result.getList().get(exact));
+            return;
+        }
+        List<Vod> candidates = TargetMatcher.candidates(result.getList(), mTarget);
+        if (candidates.size() == 1) {
+            focusItem(candidates.get(0));
+        } else if (candidates.size() > 1) {
+            // 名稱兜底多候選：先讓使用者用遙控器選一個，再按 tab→行→列落焦點
+            showCandidates(candidates, false);
+        } else {
+            pinTarget();
+        }
+    }
+
+    private void focusItem(Vod item) {
+        int index = targetIndexOf(item);
+        if (index < 0) {
+            pinTarget();
+            return;
+        }
+        focusTarget(index, false);
+    }
+
+    private void showCandidates(List<Vod> candidates, boolean pinned) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        List<Vod> items = candidates.size() > 10 ? candidates.subList(0, 10) : candidates;
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) labels[i] = candidateLabel(items.get(i));
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle(R.string.locate_choose_candidate)
+                .setItems(labels, (dialog, which) -> {
+                    if (mTarget == null) return;
+                    removePin();
+                    focusItem(items.get(which));
+                })
+                .setNegativeButton(R.string.dialog_negative, (dialog, which) -> {
+                    if (mTarget == null) return;
+                    // 取消候選：回到「未命中 / 直接打開詳情」狀態
+                    if (pinned) showActions(R.string.locate_not_found);
+                    else pinTarget();
+                })
+                .show();
+    }
+
+    private String candidateLabel(Vod item) {
+        StringBuilder builder = new StringBuilder(item.getVodName());
+        if (!item.getVodYear().isEmpty()) builder.append(" · ").append(item.getVodYear());
+        String extra = item.getVodRemarks().isEmpty() ? item.getVodArea() : item.getVodRemarks();
+        if (!extra.isEmpty()) builder.append(" · ").append(extra);
+        return builder.toString();
     }
 
     private void focusTarget(int index, boolean pinned) {
@@ -447,7 +519,8 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         ArrayObjectAdapter adapter = new ArrayObjectAdapter(new VodPresenter(this, Style.rect()));
         adapter.add(pin);
         mPinRow = new ListRow(adapter);
-        mAdapter.add(0, mPinRow);
+        // 有展開篩選時釘頂列插在篩選列之後，行列偏移才一致（正常入口 mOpen=false）
+        mAdapter.add(mOpen ? mFilters.size() : 0, mPinRow);
         focusTarget(0, true);
         showActions(R.string.locate_not_found);
     }
@@ -468,7 +541,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mScanning = true;
         mScanRequests = 0;
         mScanPage = 1;
-        mScanSize = mTargetCount;
+        mScanSize = mTargetItems.size();
         mScanDeadline = SystemClock.elapsedRealtime() + SCAN_TIMEOUT;
         nextScan();
     }
@@ -483,22 +556,37 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mViewModel.locateCategory(getKey(), getTypeId(), String.valueOf(++mScanPage), mExtends, this::onScan);
     }
 
-    private void onScan(Result result) {
+    private void onScan(Result result, boolean failed) {
         if (!mScanning || mTarget == null || mBinding == null) return;
-        // 接口失敗或空結果：立即停止，不重試風暴
-        if (result.hasMsg() || result.getList().isEmpty()) {
+        // 逾時/網路/解析失敗：立即停止，保留已載入內容
+        if (failed) {
             finishScan(true);
             return;
         }
-        int local = TargetMatcher.indexOf(result.getList(), mTarget);
-        int index = mTargetCount + local;
-        mScanSize += result.getList().size();
-        mTargetCount += result.getList().size();
+        List<Vod> page = result.getList();
+        if (page.isEmpty()) {
+            finishScan(false);
+            return;
+        }
+        mScanSize += page.size();
+        int exact = TargetMatcher.indexExact(page, mTarget);
+        List<Vod> candidates = exact >= 0 ? new ArrayList<>() : TargetMatcher.candidates(page, mTarget);
         addVideo(result);
-        if (local >= 0) {
+        if (exact >= 0) {
             mScanning = false;
             removePin();
-            focusTarget(index, false);
+            focusItem(page.get(exact));
+            return;
+        }
+        if (candidates.size() == 1) {
+            mScanning = false;
+            removePin();
+            focusItem(candidates.get(0));
+            return;
+        }
+        if (candidates.size() > 1) {
+            mScanning = false;
+            showCandidates(candidates, mPinRow != null);
             return;
         }
         App.post(this::nextScan, SCAN_INTERVAL);
@@ -543,6 +631,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mScanning = false;
         if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
         removePin();
+        mTargetItems.clear();
         mTarget = null;
         mTargetPending = false;
     }
