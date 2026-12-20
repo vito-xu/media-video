@@ -1,15 +1,19 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.viewbinding.ViewBinding;
 
@@ -66,6 +70,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private long mScanDeadline;
     private Vod mPin;
     private Page mPage;
+    private ViewTreeObserver.OnGlobalLayoutListener mLocateLayoutListener;
 
     public static TypeFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder) {
         return newInstance(key, typeId, style, extend, folder, null);
@@ -420,12 +425,65 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void focusTarget(int index) {
         mAdapter.setTargetId(mTarget.getVodId());
         int position = index;
-        mBinding.recycler.post(() -> scrollToPosition(position));
+        android.util.Log.d("ScrollTrace", "focusTarget index=" + index + " adapterCount=" + mAdapter.getItemCount() + " target=" + mTarget.getVodId() + " pin=" + (mPin != null));
+        mBinding.recycler.post(() -> {
+            if (mBinding == null || !isAdded() || mTarget == null) return;
+            scrollToFocus(position);
+        });
         Notify.show(R.string.locate_found);
         // 高亮與「來自搜索」標記 3 秒後淡出
         App.post(() -> {
             if (mAdapter != null && mTarget != null) mAdapter.setTargetId(null);
         }, 3 * 1000);
+    }
+
+    /**
+     * 定位命中時讓目標滾到最近可見邊。
+     * 不能用 scrollToPositionWithOffset(position, 0)：頂端對齊會在可視區上方留下一行完全在邊界外的
+     * 隱藏行，後續圖片異步加載觸發的多次 layout 會拿該行重新錨定，逐行把列表拉回頂部。
+     */
+    private void scrollToFocus(int position) {
+        RecyclerView.LayoutManager manager = mBinding.recycler.getLayoutManager();
+        if (manager == null) return;
+        manager.scrollToPosition(position);
+        android.util.Log.d("ScrollTrace", "focusScroll pos=" + position);
+        logFocusVisibleAfterLayout(position);
+    }
+
+    /**
+     * 下一次布局完成后记录目标 ViewHolder 的真实可见区域、activated 描边状态与角标文案，
+     * 便于真机验收直接对照日志，不依赖 toast 或内部状态推测。
+     */
+    private void logFocusVisibleAfterLayout(int position) {
+        if (mBinding == null) return;
+        removeLocateLayoutListener();
+        mLocateLayoutListener = new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                removeLocateLayoutListener();
+                if (mBinding == null) return;
+                RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(position);
+                if (holder == null) {
+                    android.util.Log.d("ScrollTrace", "focusVisible pos=" + position + " holder=false");
+                    return;
+                }
+                Rect targetRect = new Rect();
+                boolean targetRectOk = holder.itemView.getGlobalVisibleRect(targetRect);
+                Rect recyclerRect = new Rect();
+                mBinding.recycler.getGlobalVisibleRect(recyclerRect);
+                boolean visible = targetRectOk && Rect.intersects(targetRect, recyclerRect);
+                android.widget.TextView site = holder.itemView.findViewById(R.id.site);
+                String badge = site != null && site.getVisibility() == View.VISIBLE ? site.getText().toString() : "";
+                android.util.Log.d("ScrollTrace", "focusVisible pos=" + position + " holder=true activated=" + holder.itemView.isActivated() + " badge=" + badge + " bounds=" + targetRect.toShortString() + " recycler=" + recyclerRect.toShortString() + " visible=" + visible);
+            }
+        };
+        mBinding.recycler.getViewTreeObserver().addOnGlobalLayoutListener(mLocateLayoutListener);
+    }
+
+    private void removeLocateLayoutListener() {
+        if (mBinding == null || mLocateLayoutListener == null) return;
+        mBinding.recycler.getViewTreeObserver().removeOnGlobalLayoutListener(mLocateLayoutListener);
+        mLocateLayoutListener = null;
     }
 
     private void pinTarget() {
@@ -588,6 +646,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
 
     @Override
     public void onDestroyView() {
+        removeLocateLayoutListener();
         super.onDestroyView();
         mScanning = false;
         // 與電視端對稱：視圖銷毀後不再接收任何在飛回呼（正常生命週期 onPause 已先行覆蓋）

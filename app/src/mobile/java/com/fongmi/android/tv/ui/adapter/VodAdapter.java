@@ -81,6 +81,7 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
      */
     public void setTargetId(String vodId) {
         this.targetId = vodId;
+        android.util.Log.d("ScrollTrace", "setTargetId id=" + vodId + " total=" + mItems.size());
         notifyDataSetChanged();
     }
 
