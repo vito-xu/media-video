@@ -80,9 +80,26 @@ public class VodAdapter extends RecyclerView.Adapter<BaseVodHolder> {
      * 分類頁 item 沒有 site（siteKey 為空），同頁又是單站點，因此只比較 vodId。
      */
     public void setTargetId(String vodId) {
+        String oldId = this.targetId;
         this.targetId = vodId;
         android.util.Log.d("ScrollTrace", "setTargetId id=" + vodId + " total=" + mItems.size());
-        notifyDataSetChanged();
+        if (oldId != null && oldId.equals(vodId)) {
+            notifyTargetItems(vodId);
+            return;
+        }
+        if (oldId != null) notifyTargetItems(oldId);
+        if (vodId != null) notifyTargetItems(vodId);
+    }
+
+    /**
+     * 只重绑旧/新目标项，避免 notifyDataSetChanged 让所有可见项图片重绑并触发额外 layout。
+     */
+    private void notifyTargetItems(String vodId) {
+        if (vodId == null) return;
+        for (int i = 0; i < mItems.size(); i++) {
+            Vod item = mItems.get(i);
+            if (item != null && vodId.equals(item.getVodId())) notifyItemChanged(i);
+        }
     }
 
     private boolean isTarget(Vod item) {

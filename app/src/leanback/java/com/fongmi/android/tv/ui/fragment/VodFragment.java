@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.fragment;
 
 import android.annotation.SuppressLint;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.LayoutInflater;
@@ -83,6 +84,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private int mScanSize;
     private long mScanDeadline;
     private Runnable mFocusRunnable;
+    private int mFocusToken;
     private Page mPage;
 
     public static VodFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder) {
@@ -238,7 +240,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
      */
     private void onTargetFirstLoad(SearchTarget owner, Result result, boolean failed) {
         if (owner != mTarget) return;
-        if (mBinding == null || getActivity() == null) return;
+        if (!isAdded() || getView() == null || mBinding == null || getActivity() == null) return;
         if (!failed) {
             setContent(result);
             return;
@@ -346,7 +348,10 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     private void showFilter() {
         List<ListRow> rows = new ArrayList<>();
         for (Filter filter : mFilters) rows.add(getRow(filter));
-        App.post(() -> mBinding.recycler.scrollToPosition(0), 48);
+        App.post(() -> {
+            if (!isAdded() || getView() == null || mBinding == null) return;
+            mBinding.recycler.scrollToPosition(0);
+        }, 48);
         mAdapter.addAll(0, rows);
         hideProgress();
     }
@@ -419,7 +424,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     @Override
     public void setUserVisibleHint(boolean isVisibleToUser) {
         super.setUserVisibleHint(isVisibleToUser);
-        if (mBinding != null && !isVisibleToUser) mBinding.recycler.moveToTop();
+        if (!isVisibleToUser && mBinding != null && getView() != null) mBinding.recycler.moveToTop();
     }
 
     @Override
@@ -428,7 +433,11 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         mScanning = false;
         // 視圖銷毀後不再接收任何在飛回呼
         mScanToken++;
-        if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
+        mFocusToken++;
+        if (mFocusRunnable != null) {
+            App.removeCallbacks(mFocusRunnable);
+            mFocusRunnable = null;
+        }
     }
 
     /**
@@ -527,14 +536,36 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
      * 300ms 延遲刻意避開 VodActivity tab 切換的 100ms 延遲與 moveToTop()。
      */
     private void applyFocus(int row, int col) {
-        int offset = mOpen ? mFilters.size() : 0;
-        int position = offset + row;
+        int filterOffset = mOpen ? mFilters.size() : 0;
+        int position = filterOffset + row;
+        int token = ++mFocusToken;
+        if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
         mFocusRunnable = () -> {
-            if (mBinding == null || !canTakeFocus()) return;
-            mBinding.recycler.setSelectedPosition(position);
-            App.post(() -> focusChild(position, col, 0), 200);
+            if (token != mFocusToken) return;
+            if (!isAdded() || getView() == null || mBinding == null || !canTakeFocus()) return;
+            boolean visibleEnough = isTargetRowVisibleEnough(position);
+            int scrollOffset = Math.max(0, mBinding.recycler.getHeight() / 3);
+            if (visibleEnough) mBinding.recycler.setSelectedPosition(position);
+            else mBinding.recycler.setSelectedPosition(position, scrollOffset);
+            android.util.Log.d("ScrollTrace", "tvFocusScroll row=" + position + " col=" + col + " alreadyVisible=" + visibleEnough + " offset=" + (visibleEnough ? 0 : scrollOffset));
+            App.post(() -> focusChild(token, position, col, 0), 200);
         };
         App.post(mFocusRunnable, 300);
+    }
+
+    /**
+     * 目标行是否已完整落在列表可视区内且可见高度比例足够高。
+     */
+    private boolean isTargetRowVisibleEnough(int position) {
+        RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(position);
+        if (holder == null) return false;
+        Rect targetRect = new Rect();
+        if (!holder.itemView.getGlobalVisibleRect(targetRect)) return false;
+        Rect recyclerRect = new Rect();
+        if (!mBinding.recycler.getGlobalVisibleRect(recyclerRect)) return false;
+        int itemHeight = holder.itemView.getHeight();
+        float ratio = itemHeight > 0 ? targetRect.height() / (float) itemHeight : 0f;
+        return recyclerRect.contains(targetRect) && ratio >= 0.99f;
     }
 
     /**
@@ -542,7 +573,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
      * 就允許接手（初次進入時焦點還在 tab 列）；若使用者已進入內容列表則不再搶。
      */
     private boolean canTakeFocus() {
-        if (mBinding == null || getActivity() == null) return false;
+        if (!isAdded() || getView() == null || mBinding == null || getActivity() == null) return false;
         View focus = getActivity().getCurrentFocus();
         if (focus == null || focus == mBinding.recycler) return true;
         View parent = focus;
@@ -554,13 +585,14 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         return true;
     }
 
-    private void focusChild(int rowPosition, int col, int attempt) {
-        if (mBinding == null) return;
+    private void focusChild(int token, int rowPosition, int col, int attempt) {
+        if (token != mFocusToken) return;
+        if (!isAdded() || getView() == null || mBinding == null) return;
         // 重試前再確認一次，避免 250ms 後搶走使用者已經移動的焦點
         if (attempt > 0 && !canTakeFocus()) return;
         RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(rowPosition);
         if (!(holder instanceof ItemBridgeAdapter.ViewHolder)) {
-            if (attempt < 2) App.post(() -> focusChild(rowPosition, col, attempt + 1), 250);
+            if (attempt < 2) App.post(() -> focusChild(token, rowPosition, col, attempt + 1), 250);
             return;
         }
         Presenter.ViewHolder viewHolder = ((ItemBridgeAdapter.ViewHolder) holder).getViewHolder();
@@ -573,10 +605,11 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
         if (grid == null) return;
         grid.setSelectedPosition(col);
         grid.post(() -> {
+            if (token != mFocusToken) return;
             if (grid.getLayoutManager() == null) return;
             View child = grid.getLayoutManager().findViewByPosition(col);
             if (child != null) child.requestFocus();
-            else if (attempt < 2) App.post(() -> focusChild(rowPosition, col, attempt + 1), 250);
+            else if (attempt < 2) App.post(() -> focusChild(token, rowPosition, col, attempt + 1), 250);
             else grid.requestFocus();
         });
     }
@@ -629,7 +662,7 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
     }
 
     private void onScan(int token, Result result, boolean failed) {
-        if (!mScanning || mTarget == null || mBinding == null) return;
+        if (!mScanning || mTarget == null || !isAdded() || getView() == null || mBinding == null) return;
         // 逾時/網路/解析失敗：立即停止，保留已載入內容
         if (failed) {
             finishScan(true);
@@ -704,9 +737,13 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
 
     private void clearTarget() {
         mScanning = false;
-        // 舊目標的所有在飛回呼（首屏 / 掃描）一併作廢
+        // 舊目標的所有在飛回呼（首屏 / 掃描 / 定時落焦）一併作廢
         mScanToken++;
-        if (mFocusRunnable != null) App.removeCallbacks(mFocusRunnable);
+        mFocusToken++;
+        if (mFocusRunnable != null) {
+            App.removeCallbacks(mFocusRunnable);
+            mFocusRunnable = null;
+        }
         removePin();
         mTargetItems.clear();
         mTarget = null;

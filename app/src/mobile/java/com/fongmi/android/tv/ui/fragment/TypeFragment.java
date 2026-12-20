@@ -71,6 +71,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private Vod mPin;
     private Page mPage;
     private ViewTreeObserver.OnGlobalLayoutListener mLocateLayoutListener;
+    private int mFocusToken;
 
     public static TypeFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder) {
         return newInstance(key, typeId, style, extend, folder, null);
@@ -211,7 +212,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
      */
     private void onTargetFirstLoad(SearchTarget owner, Result result, boolean failed) {
         if (owner != mTarget) return;
-        if (mBinding == null || !isAdded()) return;
+        if (!isAdded() || getView() == null || mBinding == null) return;
         if (!failed) {
             setAdapter(result);
             return;
@@ -423,31 +424,56 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void focusTarget(int index) {
-        mAdapter.setTargetId(mTarget.getVodId());
+        final SearchTarget owner = mTarget;
+        final int token = ++mFocusToken;
+        mAdapter.setTargetId(owner.getVodId());
         int position = index;
-        android.util.Log.d("ScrollTrace", "focusTarget index=" + index + " adapterCount=" + mAdapter.getItemCount() + " target=" + mTarget.getVodId() + " pin=" + (mPin != null));
+        android.util.Log.d("ScrollTrace", "focusTarget index=" + index + " adapterCount=" + mAdapter.getItemCount() + " target=" + owner.getVodId() + " pin=" + (mPin != null));
         mBinding.recycler.post(() -> {
-            if (mBinding == null || !isAdded() || mTarget == null) return;
+            if (!isAdded() || getView() == null || mBinding == null || mTarget != owner) return;
             scrollToFocus(position);
         });
         Notify.show(R.string.locate_found);
-        // 高亮與「來自搜索」標記 3 秒後淡出
+        // 高亮與「來自搜索」標記 3 秒後淡出；代次 + owner 雙重校驗，避免舊定時器清掉新目標
         App.post(() -> {
-            if (mAdapter != null && mTarget != null) mAdapter.setTargetId(null);
+            if (mFocusToken == token && mTarget == owner && mAdapter != null) mAdapter.setTargetId(null);
         }, 3 * 1000);
     }
 
     /**
-     * 定位命中時讓目標滾到最近可見邊。
-     * 不能用 scrollToPositionWithOffset(position, 0)：頂端對齊會在可視區上方留下一行完全在邊界外的
-     * 隱藏行，後續圖片異步加載觸發的多次 layout 會拿該行重新錨定，逐行把列表拉回頂部。
+     * 定位命中時把目標滾到可視區約 1/3 處；只有目標不可見或可見比例過低才校正。
+     * 不能用 scrollToPositionWithOffset(position, 0) / 頂端對齊：在可視區上方留下一整行完全越界的
+     * 隱藏行後，Glide 圖片異步加載觸發的多次 layout 會拿該行重新錨定，逐行把列表拉回頂部。
      */
     private void scrollToFocus(int position) {
         RecyclerView.LayoutManager manager = mBinding.recycler.getLayoutManager();
         if (manager == null) return;
-        manager.scrollToPosition(position);
-        android.util.Log.d("ScrollTrace", "focusScroll pos=" + position);
+        boolean visibleEnough = isFocusVisibleEnough(position);
+        int offset = mBinding.recycler.getHeight() / 3;
+        if (!visibleEnough) {
+            if (manager instanceof LinearLayoutManager) {
+                ((LinearLayoutManager) manager).scrollToPositionWithOffset(position, offset);
+            } else {
+                manager.scrollToPosition(position);
+            }
+        }
+        android.util.Log.d("ScrollTrace", "focusScroll pos=" + position + " alreadyVisible=" + visibleEnough + " offset=" + (visibleEnough ? 0 : offset));
         logFocusVisibleAfterLayout(position);
+    }
+
+    /**
+     * 目标是否已完整落在 RecyclerView 可视区内，且可见高度比例足够高。
+     */
+    private boolean isFocusVisibleEnough(int position) {
+        RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(position);
+        if (holder == null) return false;
+        Rect targetRect = new Rect();
+        if (!holder.itemView.getGlobalVisibleRect(targetRect)) return false;
+        Rect recyclerRect = new Rect();
+        if (!mBinding.recycler.getGlobalVisibleRect(recyclerRect)) return false;
+        int itemHeight = holder.itemView.getHeight();
+        float ratio = itemHeight > 0 ? targetRect.height() / (float) itemHeight : 0f;
+        return recyclerRect.contains(targetRect) && ratio >= 0.99f;
     }
 
     /**
@@ -461,7 +487,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
             @Override
             public void onGlobalLayout() {
                 removeLocateLayoutListener();
-                if (mBinding == null) return;
+                if (!isAdded() || getView() == null || mBinding == null) return;
                 RecyclerView.ViewHolder holder = mBinding.recycler.findViewHolderForAdapterPosition(position);
                 if (holder == null) {
                     android.util.Log.d("ScrollTrace", "focusVisible pos=" + position + " holder=false");
@@ -471,10 +497,12 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
                 boolean targetRectOk = holder.itemView.getGlobalVisibleRect(targetRect);
                 Rect recyclerRect = new Rect();
                 mBinding.recycler.getGlobalVisibleRect(recyclerRect);
-                boolean visible = targetRectOk && Rect.intersects(targetRect, recyclerRect);
+                int itemHeight = holder.itemView.getHeight();
+                float ratio = itemHeight > 0 ? targetRect.height() / (float) itemHeight : 0f;
+                boolean visible = targetRectOk && recyclerRect.contains(targetRect) && ratio >= 0.99f;
                 android.widget.TextView site = holder.itemView.findViewById(R.id.site);
                 String badge = site != null && site.getVisibility() == View.VISIBLE ? site.getText().toString() : "";
-                android.util.Log.d("ScrollTrace", "focusVisible pos=" + position + " holder=true activated=" + holder.itemView.isActivated() + " badge=" + badge + " bounds=" + targetRect.toShortString() + " recycler=" + recyclerRect.toShortString() + " visible=" + visible);
+                android.util.Log.d("ScrollTrace", "focusVisible pos=" + position + " holder=true activated=" + holder.itemView.isActivated() + " badge=" + badge + " ratio=" + ratio + " bounds=" + targetRect.toShortString() + " recycler=" + recyclerRect.toShortString() + " visible=" + visible);
             }
         };
         mBinding.recycler.getViewTreeObserver().addOnGlobalLayoutListener(mLocateLayoutListener);
@@ -491,7 +519,10 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mPin = mTarget.toVod(pinSite);
         mAdapter.addFirst(mPin);
         mAdapter.setTargetId(mTarget.getVodId());
-        mBinding.recycler.post(() -> scrollToPosition(0));
+        mBinding.recycler.post(() -> {
+            if (!isAdded() || getView() == null || mBinding == null) return;
+            scrollToPosition(0);
+        });
         Notify.show(R.string.locate_not_found);
         showActions(R.string.locate_not_found);
     }
@@ -533,7 +564,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private void onScan(int token, Result result, boolean failed) {
-        if (!mScanning || mTarget == null || mBinding == null) return;
+        if (!mScanning || mTarget == null || !isAdded() || getView() == null || mBinding == null) return;
         // 逾時/網路/解析失敗：立即停止，保留已載入內容
         if (failed) {
             finishScan(true);
@@ -636,8 +667,10 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
 
     private void clearTarget() {
         mScanning = false;
-        // 舊目標的所有在飛回呼（首屏 / 掃描）一併作廢
+        // 舊目標的所有在飛回呼（首屏 / 掃描 / 高亮定時器）一併作廢
         mScanToken++;
+        mFocusToken++;
+        removeLocateLayoutListener();
         mTarget = null;
         mPin = null;
         mTargetPending = false;
@@ -646,6 +679,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
 
     @Override
     public void onDestroyView() {
+        mFocusToken++;
         removeLocateLayoutListener();
         super.onDestroyView();
         mScanning = false;

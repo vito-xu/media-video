@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""检查分类定位在手机端的关键回归点（只做静态校验，真机验收仍需单独执行）。"""
+"""检查分类定位关键回归点（静态校验；真机验收仍需单独执行）。"""
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TYPE_FRAGMENT = ROOT / "app/src/mobile/java/com/fongmi/android/tv/ui/fragment/TypeFragment.java"
+TV_FRAGMENT = ROOT / "app/src/leanback/java/com/fongmi/android/tv/ui/fragment/VodFragment.java"
 VOD_ADAPTER = ROOT / "app/src/mobile/java/com/fongmi/android/tv/ui/adapter/VodAdapter.java"
 LIST_HOLDER = ROOT / "app/src/mobile/java/com/fongmi/android/tv/ui/holder/VodListHolder.java"
 RECT_HOLDER = ROOT / "app/src/mobile/java/com/fongmi/android/tv/ui/holder/VodRectHolder.java"
@@ -20,18 +21,31 @@ def require(condition: bool, message: str) -> None:
 
 def main() -> None:
     fragment = TYPE_FRAGMENT.read_text(encoding="utf-8")
+    tv_fragment = TV_FRAGMENT.read_text(encoding="utf-8")
     adapter = VOD_ADAPTER.read_text(encoding="utf-8")
 
-    start = fragment.index("private void focusTarget(int index)")
-    end = fragment.index("private void pinTarget()", start)
-    focus_block = fragment[start:end]
+    focus_start = fragment.index("private void focusTarget(int index)")
+    scroll_start = fragment.index("private void scrollToFocus(int position)", focus_start)
+    pin_start = fragment.index("private void pinTarget()", scroll_start)
+    focus_target_block = fragment[focus_start:scroll_start]
+    focus_block = fragment[focus_start:pin_start]
+
+    post_at = focus_target_block.index("mBinding.recycler.post(")
     require(
-        "scrollToFocus(position)" in focus_block,
-        "命中后通过 scrollToFocus 滚动目标",
+        "scrollToFocus(position)" in focus_target_block[post_at:],
+        "命中滚动只在 recycler.post 内执行",
     )
     require(
-        "manager.scrollToPosition(position)" in focus_block,
-        "定位滚动使用 LayoutManager.scrollToPosition，避免偏移锚点留下隐藏行",
+        "getView() == null" in focus_target_block[post_at:],
+        "post 回调使用 isAdded/getView 真实守卫",
+    )
+    require(
+        "mFocusToken" in focus_target_block and "mTarget == owner" in focus_target_block,
+        "3 秒清除高亮/角标按 owner + 代次校验，旧定时器不影响新目标",
+    )
+    require(
+        "scrollToPositionWithOffset(position, offset)" in focus_block,
+        "目标不可见时使用 1/3 位置偏移，不贴顶对齐",
     )
     code_lines = [
         line.strip()
@@ -40,16 +54,20 @@ def main() -> None:
     ]
     require(
         all("scrollToPositionWithOffset(position, 0)" not in line for line in code_lines),
-        "命中定位代码不使用 scrollToPositionWithOffset(position, 0)",
+        "命中定位代码不使用顶层 offset=0 锚点",
     )
     require(
-        "mBinding.recycler.post(" in focus_block,
-        "滚动在 notify 之后的 RecyclerView 消息中执行",
+        "isFocusVisibleEnough(position)" in focus_block and "getHeight() / 3" in focus_block,
+        "仅目标不可见/可见比例低时校正到约 1/3 位置",
     )
     require(
-        "mAdapter.setTargetId(mTarget.getVodId())" in focus_block
-        and "3 * 1000" in focus_block
-        and "mAdapter.setTargetId(null)" in focus_block,
+        "recyclerRect.contains(targetRect)" in focus_block and "ratio >= 0.99f" in focus_block,
+        "可见性探针不用 Rect.intersects 宽松判定，记录完整包含与高度比例",
+    )
+    require(
+        "mAdapter.setTargetId(owner.getVodId())" in focus_target_block
+        and "3 * 1000" in focus_target_block
+        and "setTargetId(null)" in focus_target_block,
         "高亮/角标绑定同一目标并在约 3 秒后清除",
     )
 
@@ -64,9 +82,36 @@ def main() -> None:
         "int index = mAdapter.indexOf(item);" in fragment,
         "命中后使用适配器实际索引而不是扫描页内索引",
     )
+
+    adapter_start = adapter.index("public void setTargetId(String vodId)")
+    adapter_end = adapter.index("private boolean isTarget", adapter_start)
+    adapter_block = adapter[adapter_start:adapter_end]
     require(
-        "this.targetId = vodId;" in adapter and "notifyDataSetChanged();" in adapter,
-        "目标高亮通过适配器 targetId 绑定刷新",
+        "notifyItemChanged(i)" in adapter and "notifyTargetItems" in adapter_block,
+        "目标高亮/清除只重绑目标项 notifyItemChanged",
+    )
+    require(
+        "notifyDataSetChanged()" not in adapter_block,
+        "setTargetId 不再 notifyDataSetChanged 触发整页重绑",
+    )
+
+    # 电视端同步：真实守卫 + 代次 + 不可见时 1/3 偏移滚动
+    tv_apply_start = tv_fragment.index("private void applyFocus(int row, int col)")
+    tv_apply_end = tv_fragment.index("private boolean isTargetRowVisibleEnough", tv_apply_start)
+    tv_apply = tv_fragment[tv_apply_start:tv_apply_end]
+    require(
+        "getView() == null" in tv_apply and "mFocusToken" in tv_apply,
+        "电视端落焦使用真实守卫与代次 token",
+    )
+    require(
+        "isTargetRowVisibleEnough(position)" in tv_apply
+        and "setSelectedPosition(position, scrollOffset)" in tv_apply,
+        "电视端仅在目标行不可见时带 1/3 偏移滚动",
+    )
+    require(
+        "private void focusChild(int token" in tv_fragment
+        and "if (token != mFocusToken) return;" in tv_fragment,
+        "电视端延迟落焦/重试受代次保护",
     )
 
     rect = RECT_HOLDER.read_text(encoding="utf-8")
@@ -86,7 +131,7 @@ def main() -> None:
     )
     oval_xml = (RES / "layout/adapter_vod_oval.xml").read_text(encoding="utf-8")
     require("selector_vod_oval_foreground" in oval_xml and 'android:id="@+id/site"' in oval_xml, "oval 布局具备描边 selector 与角标")
-    print("PASS: 手机端分类定位滚动/高亮关键点检查通过")
+    print("PASS: 手机/电视分类定位滚动、高亮与样式关键点检查通过")
 
 
 if __name__ == "__main__":
