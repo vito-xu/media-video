@@ -22,7 +22,7 @@
             app:surface_type="texture_view" />
 
         <!-- 详情页封面。媒体库在播放器没有轨道时会隐藏 defaultArtwork，
-             用独立的 ImageView 才能在没有剧集的详情页（如账号中心二维码）显示封面。 -->
+             用独立的 ImageView 才能在没有剧集、无播放线路的详情页显示封面。 -->
         <ImageView
             android:id="@+id/poster"
             android:layout_width="match_parent"

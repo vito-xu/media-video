@@ -924,7 +924,7 @@ public class VideoActivity extends BaseActivity implements CustomKeyDownVod.List
     }
 
     /**
-     * 没有剧集的详情页（如账号中心）不会触发播放，media3 的 PlayerView 不会绘制 defaultArtwork。
+     * 没有剧集、无播放线路的详情页封面不会触发播放，media3 的 PlayerView 不会绘制 defaultArtwork。
      * 这里用普通 ImageView 显示封面，并收起播放器加载圈；有剧集的源保持原有行为不变。
      */
     private void setPoster(String url) {

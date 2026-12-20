@@ -65,7 +65,7 @@ public class ImgUtil {
         else view.setImageResource(R.drawable.ic_img_error);
     }
 
-    /** 详情页封面：保持 fitCenter，避免二维码等方图被 CENTER_CROP 裁掉。 */
+    /** 详情页封面：保持 fitCenter，避免方形封面被 CENTER_CROP 裁掉。 */
     public static void poster(String url, ImageView view) {
         if (view == null) return;
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
