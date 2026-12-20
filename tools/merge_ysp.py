@@ -32,13 +32,13 @@ CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE
 OPENER = build_opener(ProxyHandler({}), HTTPSHandler(context=CTX))
 
-# 广东频道（不依赖本机，公开源）
-GUANGDONG = [
-    ("大湾区卫视", "http://38.75.136.137:98/gslb/dsdqpub/nfws.m3u8?auth=testpub"),
-    ("广东体育",   "http://38.75.136.137:98/gslb/dsdqpub/gdty.m3u8?auth=testpub"),
+# 广东频道兜底列表（静态备用源缺文件/缺同名频道时使用；公开源，不依赖本机）
+GUANGDONG_FALLBACK = [
+    ("大湾区卫视", "http://63.141.230.178:82/gslb/zbdq5.m3u8?id=nfws"),
+    ("广东体育",   "http://r.jdshipin.com/LiYdg"),
     ("广东民生",   "http://38.75.136.137:98/gslb/dsdqpub/gdgg.m3u8?auth=testpub"),
-    ("广东珠江",   "http://38.75.136.137:98/gslb/dsdqpub/gdzj.m3u8?auth=testpub"),
-    ("广州综合",   "https://tencentplay.gztv.com/live/zonghes.m3u8"),
+    ("广东珠江",   "http://r.jdshipin.com/sE5vO"),
+    ("广州综合",   "http://tencentplay.gztv.com/live/zonghes.m3u8?txSecret=c8dbe86d6f86eb1a21999ab479fd5667&txTime=18d3c4690e8"),
 ]
 
 GROUP_MAP = {"央视": "央视频道", "卫视": "卫视频道", "广东频道": "广东频道"}
@@ -72,6 +72,25 @@ def cctv_no(name):
     if name.startswith("CCTV-5+"):
         return 0
     return 99
+
+
+def load_guangdong(path):
+    """从静态备用源读取广东频道（同名频道以此为准，缺文件时退回内置兜底列表）"""
+    items = []
+    if path and os.path.exists(path):
+        try:
+            raw = open(path, encoding="utf-8").read()
+        except OSError:
+            raw = ""
+        for meta, name, url in re.findall(
+                r"#EXTINF:-1 ([^\n]*),([^\n]+)\n(https?://[^\s]+)", raw):
+            group = (re.search(r'group-title="([^"]*)"', meta) or [None, ""])[1]
+            if GROUP_MAP.get(group, group) != "广东频道":
+                continue
+            pair = (name.strip(), url.strip())
+            if pair[0] and pair[1] and pair not in items:
+                items.append(pair)
+    return items or list(GUANGDONG_FALLBACK)
 
 
 def main():
@@ -116,7 +135,8 @@ def main():
             fb.append({"name": n.strip(), "group": GROUP_MAP.get(g, g), "url": u.strip()})
 
         def key(name):
-            m = re.match(r"(CCTV-\d+|CCTV-5\+|CCTV-4K|CCTV-8K)", name)
+            # 长名在前并截断边界，避免 CCTV-4K/8K 被归并成 CCTV-4/8、CCTV-5+ 被归并成 CCTV-5
+            m = re.match(r"(CCTV-5\+|CCTV-4K|CCTV-8K|CCTV-\d+)(?![0-9A-Za-z+])", name)
             return m.group(1) if m else name
 
         fb_map = {}
@@ -131,11 +151,19 @@ def main():
                                   "group": item["group"], "url": cand["url"], "alt": True})
                     added += 1
         print(f"· 追加静态备用线路 {added} 条")
-    for name, url in GUANGDONG:
+
+    # 广东频道从静态备用源同名频道读取（不再写死旧源），避免 fallback 覆盖不到
+    guangdong = load_guangdong(args.fallback)
+    gd_added = 0
+    for name, url in guangdong:
+        if any(x["name"] == name and x["url"] == url for x in items):
+            continue
         items.append({
             "meta": f'tvg-name="{name}" group-title="广东频道"',
             "name": name, "group": "广东频道", "url": url,
         })
+        gd_added += 1
+    print(f"· 广东频道 {gd_added} 台（来源：{args.fallback}）")
 
     items.sort(key=lambda i: (GROUP_ORDER.index(i["group"]) if i["group"] in GROUP_ORDER else 9,
                               cctv_no(i["name"]) if i["group"] == "央视频道" else 0,
@@ -143,7 +171,7 @@ def main():
 
     from collections import Counter
     cnt = Counter(i["group"] for i in items)
-    print(f"· ysp-live {ysp_n} 台 + 广东 {len(GUANGDONG)} 台 = {len(items)} 台 {dict(cnt)}")
+    print(f"· ysp-live {ysp_n} 台 + 广东 {gd_added} 台 = {len(items)} 台 {dict(cnt)}")
 
     if args.check:
         print("· --check 模式，未写文件")

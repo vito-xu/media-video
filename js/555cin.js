@@ -43,7 +43,7 @@ function headers(referer) {
 
 function request(url, referer) {
   try {
-    const res = globalThis._http(url, { headers: headers(referer), timeout: 15000 });
+    const res = globalThis._http(url, { headers: headers(referer), timeout: 20000 });
     if (res && res.content) {
       const text = res.content;
       if (text.indexOf('404 Not Found') !== -1) return '';
