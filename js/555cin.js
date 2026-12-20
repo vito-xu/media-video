@@ -20,8 +20,10 @@
 
 const HOST = 'https://555cin.vip';
 // 「福利」分类挂在独立域名上（路径结构与主站一致，站点自带分类，不做内容过滤）
-const HOST_EXT = 'https://555kp29.com';
+// 2026-12-20 核实：旧 555kp29.com 首页已 JS 跳转到 555yx.org，路径结构不变
+const HOST_EXT = 'https://555yx.org';
 const EXT_HOSTS = { '124': HOST_EXT };
+const LEGACY_EXT_HOSTS = ['555kp29.com', '55w2h9g5w2.shop'];
 // 解析相对链接时使用的基础域名（随当前分类/详情页切换）
 let BASE = HOST;
 const HEADERS = {
@@ -41,7 +43,7 @@ function headers(referer) {
 
 function request(url, referer) {
   try {
-    const res = globalThis._http(url, { headers: headers(referer), timeout: 15000 });
+    const res = globalThis._http(url, { headers: headers(referer), timeout: 20000 });
     if (res && res.content) {
       const text = res.content;
       if (text.indexOf('404 Not Found') !== -1) return '';
@@ -68,6 +70,15 @@ function abs(url) {
   if (url.indexOf('//') === 0) return 'https:' + url;
   if (url.indexOf('/') === 0) return BASE + url;
   return url;
+}
+
+function isExtUrl(url) {
+  const u = String(url || '');
+  if (u.indexOf(HOST_EXT) === 0) return true;
+  for (let i = 0; i < LEGACY_EXT_HOSTS.length; i++) {
+    if (u.indexOf(LEGACY_EXT_HOSTS[i]) !== -1) return true;
+  }
+  return false;
 }
 
 function text(value) {
@@ -325,7 +336,7 @@ const spider = {
   detail(id) {
     const pageUrl = abs(id);
     // 详情可能来自独立域名（福利分类），切换 BASE 供播放链接解析
-    BASE = pageUrl.indexOf('555kp29.com') !== -1 ? HOST_EXT : HOST;
+    BASE = isExtUrl(pageUrl) ? HOST_EXT : HOST;
     const html = request(pageUrl);
     if (!html) return JSON.stringify({ list: [] });
 
@@ -381,7 +392,8 @@ const spider = {
   },
 
   search(key) {
-    const url = HOST + '/vodsearch/-------------.html?wd=' + encodeURIComponent(key);
+    // 2026-12-20 核实：查询串 ?wd= 路由返回 503，站点改用路径式搜索
+    const url = HOST + '/vodsearch/' + encodeURIComponent(key) + '-------------.html';
     const html = request(url);
     return JSON.stringify({ list: parseSearch(html) });
   },
