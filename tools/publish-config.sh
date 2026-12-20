@@ -26,12 +26,11 @@ if [ ! -d "$PUB/.git" ]; then
   git clone "$REPO" "$PUB"
 fi
 
-mkdir -p "$PUB/js" "$PUB/live" "$PUB/py"
+mkdir -p "$PUB/js" "$PUB/live"
 rsync -a --delete "$ROOT/js/" "$PUB/js/"
 rsync -a --delete "$ROOT/live/" "$PUB/live/"
-# 账号中心等 py 爬虫与依赖一起发布（相对 api 地址 .py，依赖由 getDependence 下载）
-# 排除本地测试凭证目录与 JSON，避免 cookie 被同步进公开仓库
-rsync -a --delete --exclude 'account/' --exclude '*.json' --exclude '__pycache__/' --exclude '*.pyc' "$ROOT/py/" "$PUB/py/"
+# 账号中心（B 站扫码登录）已下线：清理发布仓库里遗留的 py/，之后只同步 js/live/config
+rm -rf "$PUB/py"
 cp "$ROOT/config.json" "$PUB/config.json"
 
 cd "$PUB"
@@ -44,16 +43,10 @@ else
 fi
 
 echo "==> 清理 jsDelivr 缓存（备用地址用；GitHub Pages 无需 purge）"
-# jsDelivr 的 @main 是分支缓存，按文件 purge 才能刷新 config.json 和 py 依赖
+# jsDelivr 的 @main 是分支缓存，按文件 purge 才能刷新 config.json
 PURGE="https://purge.jsdelivr.net/gh/vito-xu/media-video-config@main"
 curl -s --max-time 20 "$PURGE/" >/dev/null || true
 curl -s --max-time 20 "$PURGE/config.json" >/dev/null || true
-if [ -d "$PUB/py" ]; then
-  while IFS= read -r file; do
-    rel="${file#$PUB/}"
-    curl -s --max-time 20 "$PURGE/$rel" >/dev/null || true
-  done < <(find "$PUB/py" -type f -name '*.py' | sort)
-fi
 
 echo "==> 完成，设备配置地址（GitHub Pages，统一使用这个）："
 echo "https://vito-xu.github.io/media-video-config/config.json"
