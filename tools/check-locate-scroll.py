@@ -40,12 +40,21 @@ def main() -> None:
         "post 回调使用 isAdded/getView 真实守卫",
     )
     require(
+        focus_target_block[post_at:].splitlines()[1].strip() == "if (token != mFocusToken) return;",
+        "手机 post 回调首行校验 mFocusToken，防止 detached RunQueue 在重建视图上执行旧滚动",
+    )
+    require(
         "mFocusToken" in focus_target_block and "mTarget == owner" in focus_target_block,
         "3 秒清除高亮/角标按 owner + 代次校验，旧定时器不影响新目标",
     )
     require(
         "scrollToPositionWithOffset(position, offset)" in focus_block,
         "目标不可见时使用 1/3 位置偏移，不贴顶对齐",
+    )
+    require(
+        "offset > 0 && manager instanceof LinearLayoutManager" in focus_block
+        and "manager.scrollToPosition(position)" in focus_block,
+        "offset 为 0（未测量）时退化到无 offset 滚动，不回到顶对齐",
     )
     code_lines = [
         line.strip()
@@ -105,8 +114,9 @@ def main() -> None:
     )
     require(
         "isTargetRowVisibleEnough(position)" in tv_apply
+        and "visibleEnough || scrollOffset <= 0" in tv_apply
         and "setSelectedPosition(position, scrollOffset)" in tv_apply,
-        "电视端仅在目标行不可见时带 1/3 偏移滚动",
+        "电视端仅在目标行不可见且 offset>0 时带 1/3 偏移滚动",
     )
     require(
         "private void focusChild(int token" in tv_fragment

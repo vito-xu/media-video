@@ -430,6 +430,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         int position = index;
         android.util.Log.d("ScrollTrace", "focusTarget index=" + index + " adapterCount=" + mAdapter.getItemCount() + " target=" + owner.getVodId() + " pin=" + (mPin != null));
         mBinding.recycler.post(() -> {
+            if (token != mFocusToken) return;
             if (!isAdded() || getView() == null || mBinding == null || mTarget != owner) return;
             scrollToFocus(position);
         });
@@ -451,7 +452,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         boolean visibleEnough = isFocusVisibleEnough(position);
         int offset = mBinding.recycler.getHeight() / 3;
         if (!visibleEnough) {
-            if (manager instanceof LinearLayoutManager) {
+            if (offset > 0 && manager instanceof LinearLayoutManager) {
                 ((LinearLayoutManager) manager).scrollToPositionWithOffset(position, offset);
             } else {
                 manager.scrollToPosition(position);

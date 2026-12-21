@@ -545,9 +545,9 @@ public class VodFragment extends BaseFragment implements CustomScroller.Callback
             if (!isAdded() || getView() == null || mBinding == null || !canTakeFocus()) return;
             boolean visibleEnough = isTargetRowVisibleEnough(position);
             int scrollOffset = Math.max(0, mBinding.recycler.getHeight() / 3);
-            if (visibleEnough) mBinding.recycler.setSelectedPosition(position);
+            if (visibleEnough || scrollOffset <= 0) mBinding.recycler.setSelectedPosition(position);
             else mBinding.recycler.setSelectedPosition(position, scrollOffset);
-            android.util.Log.d("ScrollTrace", "tvFocusScroll row=" + position + " col=" + col + " alreadyVisible=" + visibleEnough + " offset=" + (visibleEnough ? 0 : scrollOffset));
+            android.util.Log.d("ScrollTrace", "tvFocusScroll row=" + position + " col=" + col + " alreadyVisible=" + visibleEnough + " offset=" + (visibleEnough || scrollOffset <= 0 ? 0 : scrollOffset));
             App.post(() -> focusChild(token, position, col, 0), 200);
         };
         App.post(mFocusRunnable, 300);
