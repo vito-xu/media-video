@@ -228,3 +228,24 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 | `mobile/.../fragment/SettingFragment.java` + `fragment_setting.xml` | 设置页「下载管理」入口 |
 | `mobile/.../VideoActivity.java` | 长按下载入口（仅手机） |
 | `AndroidManifest.xml` | 下载服务、Activity、权限 |
+
+---
+
+## 32 位 ARM 共存版（2026-12-31）
+
+为客厅 Redmi 电视（MiTV-MFTP0 / alita，Android 9 / API 28，仅 armeabi-v7a）新增独立共存变体，可与旧版 `com.fongmi.android.tv`（2.7.2 / versionCode 272）同时安装：
+
+- flavor：`armeabi_v7a_coexist`（新增于 `abi` dimension，不改动现有 `arm64_v8a` / `armeabi_v7a` 变体与输出名）
+- 包名：`com.fongmi.android.tv.coexist`（`applicationIdSuffix ".coexist"`）
+- 显示名：`Fongmi TV 新版`（flavor 资源覆盖 `app_name`，默认 / zh-CN / zh-TW 均生效）
+- 模式：mobile + java + 仅 `armeabi-v7a`
+- 共存关键：`com.fongmi.quickjs.Provider` 原硬编码 authority `com.fongmi.quickjs.provider` 会与旧版同名冲突导致无法安装；改为 `manifestPlaceholders.quickjsProviderAuthority`，默认值保持旧版不变，共存 flavor 覆盖为 `com.fongmi.android.tv.coexist.quickjs.provider`
+- QuickJS 32 位原生库：现有 `app/libs/wrapper-android-release.aar` 只含 arm64-v8a；共存 flavor 单独提供 `app/src/armeabi_v7a_coexist/jniLibs/armeabi-v7a/libquickjs-android-wrapper.so`（取自 Maven Central `wang.harlon.quickjs:wrapper-android:2.1.0`，sha256 `0264e50e1d94e63532527f8cc283bc0a27d9bcef86c1fd76b60772633ccc24eb`），原 arm64 构建不受影响
+
+```bash
+JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
+  ~/gradle/gradle-8.9/bin/gradle clean assembleMobileJavaArmeabi_v7a_coexistRelease --no-daemon
+# 产物: app/build/outputs/apk/mobileJavaArmeabi_v7a_coexist/release/mobile-java-armeabi_v7a_coexist.apk
+```
+
+说明：本版本仅完成静态校验与 GitHub Release 发布，未连接电视或模拟器做安装/启动验证。

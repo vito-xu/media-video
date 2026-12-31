@@ -15,6 +15,7 @@ android {
         targetSdk 28
         versionCode 276
         versionName "2.7.2-r7"
+        manifestPlaceholders = [quickjsProviderAuthority: "com.fongmi.quickjs.provider"]
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString()]
@@ -46,6 +47,13 @@ android {
         armeabi_v7a {
             dimension "abi"
             ndk { abiFilters "armeabi-v7a" }
+        }
+        // 32 位 ARM 电视共存版：独立包名与显示名，可与旧版 com.fongmi.android.tv 同时安装
+        armeabi_v7a_coexist {
+            dimension "abi"
+            ndk { abiFilters "armeabi-v7a" }
+            applicationIdSuffix ".coexist"
+            manifestPlaceholders = [quickjsProviderAuthority: "com.fongmi.android.tv.coexist.quickjs.provider"]
         }
     }
 
