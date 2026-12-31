@@ -17,6 +17,7 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -90,6 +91,7 @@ import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
 import com.fongmi.android.tv.utils.PlayerHint;
+import com.fongmi.android.tv.utils.RemoteKey;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Timer;
@@ -134,6 +136,11 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     private List<String> mBroken;
     private History mHistory;
     private Players mPlayers;
+    private final RemoteKey.SeekAccumulator mKeySeek = new RemoteKey.SeekAccumulator();
+    private final Runnable mKeySeekCommit = () -> {
+        int time = mKeySeek.take();
+        if (time != 0) onSeekEnd(time);
+    };
     private boolean foreground;
     private boolean fullscreen;
     private boolean initTrack;
@@ -1646,6 +1653,55 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handleRemoteKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleRemoteKey(KeyEvent event) {
+        if (mPlayers == null || mPlayers.isEmpty() || isRedirect()) return false;
+        int keyCode = event.getKeyCode();
+        boolean fullscreenHidden = isFullscreen() && isGone(mBinding.control.getRoot());
+        // D-pad 仅在播放器全屏且控制条隐藏时接管，避免影响详情页/按钮焦点的方向键导航；
+        // 专用媒体键（快进/快退/播放暂停/上一首下一首）在播放有效时始终优先控制播放。
+        if (!fullscreenHidden && !RemoteKey.isMediaTransport(keyCode)) return false;
+        int direction = RemoteKey.seekDirection(keyCode);
+        if (direction != 0) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                App.removeCallbacks(mKeySeekCommit);
+                onSeek(mKeySeek.step(direction, Constant.INTERVAL_SEEK));
+            } else if (event.getAction() == KeyEvent.ACTION_UP && !mKeySeek.isEmpty()) {
+                App.post(mKeySeekCommit, 250);
+            }
+            return true;
+        }
+        if (RemoteKey.isPlayPause(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) toggleByRemote();
+            return true;
+        }
+        if (RemoteKey.isNext(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) checkNext();
+            return true;
+        }
+        if (RemoteKey.isPrevious(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) checkPrev();
+            return true;
+        }
+        return false;
+    }
+
+    private void toggleByRemote() {
+        if (mPlayers.isPlaying()) onPaused();
+        else onPlay();
+    }
+
+    private void cancelKeySeek() {
+        App.removeCallbacks(mKeySeekCommit);
+        mKeySeek.reset();
+        mBinding.widget.seek.setVisibility(View.GONE);
+    }
+
+    @Override
     public void onSeek(int time) {
         mBinding.widget.action.setImageResource(time > 0 ? R.drawable.ic_widget_forward : R.drawable.ic_widget_rewind);
         mBinding.widget.time.setText(mPlayers.getPositionTime(time));
@@ -1750,6 +1806,7 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     @Override
     protected void onPause() {
         super.onPause();
+        cancelKeySeek();
         setForeground(false);
         App.removeCallbacks(mR0);
         if (isRedirect()) onPaused();
@@ -1778,6 +1835,7 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
 
     @Override
     protected void onDestroy() {
+        cancelKeySeek();
         super.onDestroy();
         stopSearch();
         mClock.release();

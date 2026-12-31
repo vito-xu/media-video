@@ -249,3 +249,14 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 ```
 
 说明：本版本仅完成静态校验与 GitHub Release 发布，未连接电视或模拟器做安装/启动验证。
+
+## 共存版遥控器快进修复（2.7.2-r7-coexist2 / versionCode 277）
+
+- 问题：mobile 形态的 `VideoActivity` 没有 `dispatchKeyEvent`/`onKey*`，mobile `CustomKeyDownVod` 仅处理触摸手势；`PlayerView` 设置 `use_controller=false`（`res/values/styles.xml`），media3 控制器为空，D-pad/媒体键无法到达 seek；同时 `SessionCallback` 未实现 `onFastForward`/`onRewind`，媒体键经 MediaSession 分发时也是空操作。
+- 修复：
+  - 新增 `utils/RemoteKey.java`（纯键值映射 + 长按累计器），`VideoActivity.dispatchKeyEvent` 在播放器全屏且控制条隐藏时处理 D-pad 左/右、确认键，媒体键（快进/快退/播放暂停/上一首/下一首）只要播放有效优先处理。
+  - 快进/快退键：`DPAD_RIGHT`/`MEDIA_FAST_FORWARD`/`MEDIA_SKIP_FORWARD` 与 `DPAD_LEFT`/`MEDIA_REWIND`/`MEDIA_SKIP_BACKWARD`，每次按下（含长按 repeat）累计 ±10s，抬起后 250ms 提交 seek。
+  - 确认/播放键：`DPAD_CENTER`/`ENTER`/`SPACE`/`NUMPAD_ENTER`/`MEDIA_PLAY_PAUSE`/`MEDIA_PLAY`/`MEDIA_PAUSE`/`HEADSETHOOK`；媒体上一首/下一首映射到 `checkPrev()/checkNext()`。
+  - `SessionCallback` 补 `onFastForward/onRewind`（±10s），`Players.setPlaybackState` 增加 `ACTION_FAST_FORWARD | ACTION_REWIND`。
+- 版本：仅在 `armeabi_v7a_coexist` flavor 覆盖 `versionCode 277` / `versionName "2.7.2-r7-coexist2"`，其余 flavor 保持 276 / `2.7.2-r7` 不变。
+- 验证：`testMobileJavaArmeabi_v7a_coexistDebugUnitTest`（RemoteKey 键值/累计单测）；本地 API 28（x86 debug）模拟器用 `input keyevent` 验证 DPAD_RIGHT +10s、DPAD_LEFT −10s、MEDIA_FAST_FORWARD +10s、MEDIA_REWIND −10s、DPAD_CENTER 暂停/播放、`--longpress 22` 累计 +20s；后台 MediaSession 路径也验证了 +10s（到达片尾被钳制到 180s）。

@@ -2,6 +2,7 @@ package com.fongmi.android.tv.impl;
 
 import android.support.v4.media.session.MediaSessionCompat;
 
+import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.event.ActionEvent;
 import com.fongmi.android.tv.player.Players;
 
@@ -20,6 +21,16 @@ public class SessionCallback extends MediaSessionCompat.Callback {
     @Override
     public void onSeekTo(long pos) {
         player.seekTo(pos);
+    }
+
+    @Override
+    public void onFastForward() {
+        if (!player.isEmpty()) player.seekTo(Constant.INTERVAL_SEEK);
+    }
+
+    @Override
+    public void onRewind() {
+        if (!player.isEmpty()) player.seekTo(-Constant.INTERVAL_SEEK);
     }
 
     @Override

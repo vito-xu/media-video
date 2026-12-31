@@ -53,6 +53,8 @@ android {
             dimension "abi"
             ndk { abiFilters "armeabi-v7a" }
             applicationIdSuffix ".coexist"
+            versionCode 277
+            versionName "2.7.2-r7-coexist2"
             manifestPlaceholders = [quickjsProviderAuthority: "com.fongmi.android.tv.coexist.quickjs.provider"]
         }
     }
@@ -184,4 +186,5 @@ dependencies {
     mobileImplementation('com.journeyapps:zxing-android-embedded:4.3.0') { transitive = false }
     annotationProcessor 'androidx.room:room-compiler:2.6.1'
     annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
+    testImplementation 'junit:junit:4.13.2'
 }
