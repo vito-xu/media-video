@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- mobile 焦点高亮工具使用的视图 tag key -->
+    <item name="tag_focus_managed" type="id" />
+    <item name="tag_focus_ring" type="id" />
+    <item name="tag_focus_motion" type="id" />
+    <item name="tag_focus_recycler" type="id" />
+    <item name="tag_focus_list" type="id" />
+    <item name="tag_focus_list_child" type="id" />
+
+</resources>

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.content.DialogInterface;
 import android.text.InputFilter;
 import android.text.TextUtils;
@@ -43,6 +45,7 @@ public class LinkDialog {
         dialog = new MaterialAlertDialogBuilder(binding.getRoot().getContext()).setTitle(R.string.play).setView(binding.getRoot()).setPositiveButton(R.string.dialog_positive, this::onPositive).setNegativeButton(R.string.dialog_negative, this::onNegative).create();
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 
     private void initView() {

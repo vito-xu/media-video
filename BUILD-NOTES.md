@@ -260,3 +260,32 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
   - `SessionCallback` 补 `onFastForward/onRewind`（±10s），`Players.setPlaybackState` 增加 `ACTION_FAST_FORWARD | ACTION_REWIND`。
 - 版本：仅在 `armeabi_v7a_coexist` flavor 覆盖 `versionCode 277` / `versionName "2.7.2-r7-coexist2"`，其余 flavor 保持 276 / `2.7.2-r7` 不变。
 - 验证：`testMobileJavaArmeabi_v7a_coexistDebugUnitTest`（RemoteKey 键值/累计单测）；本地 API 28（x86 debug）模拟器用 `input keyevent` 验证 DPAD_RIGHT +10s、DPAD_LEFT −10s、MEDIA_FAST_FORWARD +10s、MEDIA_REWIND −10s、DPAD_CENTER 暂停/播放、`--longpress 22` 累计 +20s；后台 MediaSession 路径也验证了 +10s（到达片尾被钳制到 180s）。
+
+## 共存版全屏最大化与遥控焦点高亮修复（2.7.2-r7-coexist3 / versionCode 278）
+
+### 问题 1：详情页无法最大化
+
+- **真实根因**：mobile `VideoActivity` 的 `app:id/video` 只有触摸手势监听（`setOnTouchListener`），**没有 `OnClickListener`**（leanback 版有 `mBinding.video.setOnClickListener(view -> onVideo())`）。遥控器焦点在 `app:id/video` 上按 `DPAD_CENTER` 时，View 走 `performClick()` 但无点击回调，全屏/最大化不触发；退出全屏后 `exitFullscreen()` 也未把焦点交还视频容器。
+- **修复**：
+  - `VideoActivity.initEvent()` 给 `mBinding.video` 补 `setOnClickListener(view -> onVideo())`；`onVideo()` 在详情态调用 `enterFullscreen()`（与触摸双击一致），全屏控制条可见时收起控制条。
+  - `RemoteKey.shouldHandleCenter(fullscreenHidden, hasClickableFocus)`：非「全屏且控制条隐藏」时，焦点在可点击控件（`app:id/video`/控制条/选集等）上必须把确认键交还 View 自身点击；仅无点击焦点时才作为播放/暂停；全屏隐藏控制条时保持 coexist2 验收的播放/暂停行为。
+  - `enterFullscreen()` 隐藏视频焦点框并 `requestFocus()` 视频容器；`exitFullscreen()` 恢复焦点框并把焦点还给 `app:id/video`；`setDetail()` 在非全屏且无焦点时默认聚焦视频容器。
+  - `VideoActivity` 全屏隐藏控制条时新增：上/下/菜单键（`RemoteKey.isControlReveal`）唤出控制条并聚焦播放键；`Back` 收起控制条并把焦点还给视频容器。
+  - `CollectActivity`：搜索框聚焦时按 `DPAD_DOWN` 把焦点交给历史/热门词/搜索结果（原 EditText 吃掉方向键，遥控器无法离开输入框）。
+
+### 问题 2：遥控焦点不可见/不明显
+
+- **真实根因**：mobile 布局面向触摸，绝大多数 clickable 控件没有 `state_focused` 背景/selector，`RecyclerView` 项虽可聚焦但无焦点视觉；底部导航只能触摸，无法用遥控器到达。
+- **修复**：
+  - 新增共用 `utils/FocusUtil.java`：在 mobile `BaseActivity`/`BaseFragment`/`BaseDialog`/各 `AlertDialog` 挂载后统一为可聚焦/可点击控件叠加焦点前景 StateListDrawable（**4dp 白色外框 + 2.5dp 琥珀内框 + 半透明琥珀底色**；已有前景的控件用 LayerDrawable 包一层保留原 ripple/selector，例如 MaterialButton）；小控件/卡片/图标额外通过 `StateListAnimator` 聚焦放大 1.06 倍并抬升 8dp 阴影；整行 `match_parent`/带 weight 控件只加粗描边不缩放。点击时通过 `child.post()` 补扫，覆盖 RecyclerView 异步 item。
+  - `shape_item`、`shape_accent` 改为 selector，加入 focused 高亮态（padding 与默认态一致，避免文字跳动）；`selector_vod_foreground`/`selector_vod_oval_foreground` 增加 focused 态；`adapter_vod`、`item_download` 前景改用带 focused 的 `selector_vod_foreground`。
+  - `AutoComplete`/AlertDialog 列表：`FocusUtil.install(Dialog)` 把 `AlertDialog` 的 `ListView` 改为逐行可聚焦（`CheckedTextView` 行可聚焦并转发 `performItemClick`），初始聚焦已选项，支持上下逐项移动与焦点框显示；按钮也叠加焦点框。
+  - `MainActivity`：补齐底部导航遥控可达性——内容区最上方（顶栏/分类条）继续按上或按菜单键聚焦底部导航当前项；底部导航内按上回到内容焦点；左右切换导航项、确认键切页；`onNavigationItemSelected` 后按上可进入新页面内容。
+  - `MainActivity` 修复首页横向分类条四向导航：焦点在分类条（RecyclerView 本身或某个分类项）时，按向下直接聚焦内容网格首项，按向上聚焦顶部搜索栏，解决分类条横向 RecyclerView 吃掉上下键、遥控器无法下到海报区的卡死问题。
+  - `VideoActivity` 详情态视频容器焦点由 `FocusUtil.setRingEnabled` 管理，全屏隐藏，退出全屏恢复。
+
+### 版本与构建
+
+- 仅 `armeabi_v7a_coexist` flavor 升到 `versionCode 278` / `versionName "2.7.2-r7-coexist3"`，其余 flavor（含 arm64 手机版）保持 276 / `2.7.2-r7`；包名、显示名、QuickJS authority、仅 `armeabi-v7a` 均保持不变。
+- 新增单测：`RemoteKeyTest`（确认键归属/媒体键/控制条唤出键）、`FocusUtilTest`（焦点装饰与缩放策略）。
+- 验证：本地 API 28 模拟器（1920x1080 / 320dpi，`tvbox28_tv1080` 副本 AVD）与 clean release 构建；证据目录 `verify-coexist3/`（含截图与日志）。模拟器非真实 Redmi 电视，真机仍需源站/主人确认（见该目录 README）。

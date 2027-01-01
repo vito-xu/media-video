@@ -8,7 +8,7 @@
     android:background="@drawable/shape_vod_list"
     android:clickable="true"
     android:focusable="true"
-    android:foreground="@drawable/shape_vod"
+    android:foreground="@drawable/selector_vod_foreground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="12dp">

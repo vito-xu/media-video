@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 目標卡片使用 activated 狀態顯示描邊，其餘狀態仍為原本的 ripple -->
+<!-- 目标卡片使用 activated 描边；遥控器聚焦时优先显示焦点高亮，其余状态仍为原本的 ripple -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:drawable="@drawable/shape_vod_focus"
+        android:state_focused="true" />
 
     <item
         android:drawable="@drawable/shape_vod_target"

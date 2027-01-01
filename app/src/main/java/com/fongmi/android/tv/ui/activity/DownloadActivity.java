@@ -249,6 +249,7 @@ public class DownloadActivity extends BaseActivity {
 
         dialog.setContentView(content);
         dialog.show();
+        com.fongmi.android.tv.utils.FocusUtil.install(dialog);
         expandSheet(dialog);
         for (int i = 0; i < content.getChildCount(); i++) {
             View child = content.getChildAt(i);
@@ -287,6 +288,7 @@ public class DownloadActivity extends BaseActivity {
 
         dialog.setContentView(content);
         dialog.show();
+        com.fongmi.android.tv.utils.FocusUtil.install(dialog);
         expandSheet(dialog);
         cancel.post(cancel::requestFocus);
     }

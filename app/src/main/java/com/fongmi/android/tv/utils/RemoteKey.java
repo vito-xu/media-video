@@ -48,6 +48,32 @@ public final class RemoteKey {
         }
     }
 
+    /**
+     * 确认/回车/空格类按键：在非全屏界面应优先交给当前聚焦的可点击控件，
+     * 只有没有可点击焦点时才退化为播放/暂停。
+     */
+    public static boolean isCenterKey(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_SPACE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * 确认键是否应被 RemoteKey 消费为播放/暂停。
+     * 全屏且控制条隐藏时保留快进/确认键的播放控制（与 coexist2 验收一致）；
+     * 其余情况若当前焦点在可点击控件（播放器容器/控制条/选集等），必须放行让其执行点击逻辑，
+     * 避免抢走「焦点在 app:id/video 上按 OK 最大化」之类的操作，也避免重复触发。
+     */
+    public static boolean shouldHandleCenter(boolean fullscreenHidden, boolean hasClickableFocus) {
+        return fullscreenHidden || !hasClickableFocus;
+    }
+
     public static boolean isNext(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_MEDIA_NEXT;
     }
@@ -75,6 +101,24 @@ public final class RemoteKey {
             default:
                 return false;
         }
+    }
+
+    /** 由遥控器专属媒体键触发的播放/暂停（区别于可被页面消费的 DPAD_CENTER）。 */
+    public static boolean isMediaPlayPause(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** 全屏隐藏控制条时，用来唤出播放控制条的遥控按键（上/下/菜单）。 */
+    public static boolean isControlReveal(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_MENU;
     }
 
     /**

@@ -35,6 +35,7 @@ import com.fongmi.android.tv.ui.activity.VideoActivity;
 import com.fongmi.android.tv.ui.adapter.VodAdapter;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
+import com.fongmi.android.tv.utils.FocusUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.TargetMatcher;
@@ -399,7 +400,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         List<Vod> items = candidates.size() > 10 ? candidates.subList(0, 10) : candidates;
         String[] labels = new String[items.size()];
         for (int i = 0; i < items.size(); i++) labels[i] = candidateLabel(items.get(i));
-        new MaterialAlertDialogBuilder(requireContext())
+        FocusUtil.show(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.locate_choose_candidate)
                 .setItems(labels, (dialog, which) -> {
                     if (mTarget == null) return;
@@ -412,7 +413,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
                     if (pinned) showActions(R.string.locate_not_found);
                     else pinTarget();
                 })
-                .show();
+                .create());
     }
 
     private String candidateLabel(Vod item) {
@@ -530,13 +531,13 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
 
     private void showActions(int message) {
         if (!isAdded()) return;
-        new MaterialAlertDialogBuilder(requireContext())
+        FocusUtil.show(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.locate_in_category)
                 .setMessage(message)
                 .setPositiveButton(R.string.locate_continue, (dialog, which) -> startScan())
                 .setNeutralButton(R.string.locate_open_detail, (dialog, which) -> openDetail())
                 .setNegativeButton(R.string.dialog_negative, null)
-                .show();
+                .create());
     }
 
     private void startScan() {
@@ -650,7 +651,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         if (mAdapter != null) mAdapter.setTargetId(null);
         Notify.show(message);
         if (!isAdded()) return;
-        new MaterialAlertDialogBuilder(requireContext())
+        FocusUtil.show(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.locate_in_category)
                 .setMessage(message)
                 .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> {
@@ -658,7 +659,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
                     if (getActivity() != null) getActivity().finish();
                 })
                 .setNegativeButton(R.string.dialog_negative, null)
-                .show();
+                .create());
     }
 
     private void openDetail() {

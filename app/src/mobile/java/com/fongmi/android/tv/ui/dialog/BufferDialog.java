@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.content.DialogInterface;
 import android.view.LayoutInflater;
 
@@ -36,6 +38,7 @@ public class BufferDialog {
         AlertDialog dialog = new MaterialAlertDialogBuilder(binding.getRoot().getContext()).setTitle(R.string.player_buffer).setView(binding.getRoot()).setPositiveButton(R.string.dialog_positive, this::onPositive).setNegativeButton(R.string.dialog_negative, this::onNegative).create();
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 
     private void initView() {

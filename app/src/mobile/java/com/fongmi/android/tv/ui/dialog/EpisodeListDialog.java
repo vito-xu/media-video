@@ -50,6 +50,7 @@ public class EpisodeListDialog implements EpisodeAdapter.OnClickListener {
         dialog.getBehavior().setDraggable(false);
         dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         dialog.show();
+        com.fongmi.android.tv.utils.FocusUtil.install(dialog);
     }
 
     private void initView() {

@@ -87,6 +87,7 @@ import com.fongmi.android.tv.ui.dialog.SubtitleDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.FileChooser;
+import com.fongmi.android.tv.utils.FocusUtil;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
@@ -379,7 +380,11 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mBinding.control.action.reset.setOnLongClickListener(view -> onResetToggle());
         mBinding.control.action.ending.setOnLongClickListener(view -> onEndingReset());
         mBinding.control.action.opening.setOnLongClickListener(view -> onOpeningReset());
+        mBinding.video.setOnClickListener(view -> onVideo());
         mBinding.video.setOnTouchListener((view, event) -> mKeyDown.onTouchEvent(event));
+        // 视频容器由本页自行控制焦点框显隐：详情态聚焦时显示，全屏态隐藏
+        FocusUtil.markManaged(mBinding.video);
+        FocusUtil.setRingEnabled(mBinding.video, !isFullscreen());
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.swipeLayout.setOnRefreshListener(this::onSwipeRefresh);
         mBinding.control.seek.setListener(mPlayers);
@@ -521,6 +526,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         }
         checkFlag(item);
         checkKeepImg();
+        // 详情态（未自动进全屏）且当前没有焦点时，默认把焦点放到视频容器，遥控器按 OK 即可最大化
+        if (!isFullscreen() && getCurrentFocus() == null) mBinding.video.requestFocus();
     }
 
     private void setText(TextView view, int resId, String text) {
@@ -830,6 +837,15 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         toggleFullscreen();
     }
 
+    /**
+     * 视频容器被遥控器确认键点击（或全屏时点击视频）的入口。
+     * 详情态与触摸双击一致进入全屏/最大化；全屏且控制条可见时收起控制条。
+     */
+    private void onVideo() {
+        if (!isFullscreen()) enterFullscreen();
+        else if (isVisible(mBinding.control.getRoot())) hideControl();
+    }
+
     private void onKeep() {
         Keep keep = Keep.find(getHistoryKey());
         Notify.show(keep != null ? R.string.keep_del : R.string.keep_add);
@@ -1004,6 +1020,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
 
     private void enterFullscreen() {
         if (isFullscreen()) return;
+        FocusUtil.setRingEnabled(mBinding.video, false);
+        mBinding.video.requestFocus();
         App.post(() -> mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT)), 50);
         setRequestedOrientation(mPlayers.isPortrait() ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         mBinding.control.full.setVisibility(View.GONE);
@@ -1020,6 +1038,11 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mBinding.control.full.setVisibility(View.VISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);
         setRotate(false, false);
+        FocusUtil.setRingEnabled(mBinding.video, true);
+        mBinding.video.requestFocus();
+        mBinding.video.post(() -> {
+            if (!isFinishing() && !isFullscreen() && getCurrentFocus() == null) mBinding.video.requestFocus();
+        });
         App.post(mR3, 2000);
         hideControl();
     }
@@ -1662,9 +1685,19 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         if (mPlayers == null || mPlayers.isEmpty() || isRedirect()) return false;
         int keyCode = event.getKeyCode();
         boolean fullscreenHidden = isFullscreen() && isGone(mBinding.control.getRoot());
-        // D-pad 仅在播放器全屏且控制条隐藏时接管，避免影响详情页/按钮焦点的方向键导航；
-        // 专用媒体键（快进/快退/播放暂停/上一首下一首）在播放有效时始终优先控制播放。
-        if (!fullscreenHidden && !RemoteKey.isMediaTransport(keyCode)) return false;
+        boolean mediaTransport = RemoteKey.isMediaTransport(keyCode);
+        // 全屏隐藏控制条时：上/下/菜单键唤出控制条并聚焦播放键，便于遥控器操作控制条
+        if (fullscreenHidden && RemoteKey.isControlReveal(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0) showControlByRemote();
+            return true;
+        }
+        // 非「全屏且控制条隐藏」时：方向键/返回等一律交回页面焦点系统；
+        // 确认键若聚焦在可点击控件上必须放行（视频容器最大化、控制条按钮、选集等），
+        // 只有没有可点击焦点时才退化为播放/暂停；全屏隐藏控制条时保持原有遥控播放控制。
+        if (!fullscreenHidden && !mediaTransport) {
+            if (!RemoteKey.isCenterKey(keyCode)) return false;
+            if (!RemoteKey.shouldHandleCenter(false, hasClickableFocus())) return false;
+        }
         int direction = RemoteKey.seekDirection(keyCode);
         if (direction != 0) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -1688,6 +1721,21 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
             return true;
         }
         return false;
+    }
+
+    private void showControlByRemote() {
+        showControl();
+        if (mBinding.control.play.getVisibility() == View.VISIBLE && mBinding.control.play.isFocusable()) {
+            mBinding.control.play.requestFocus();
+        } else if (mBinding.control.right.lock.getVisibility() == View.VISIBLE) {
+            mBinding.control.right.lock.requestFocus();
+        }
+    }
+
+    /** 当前焦点是否落在可点击且可用的控件上（用于决定确认键是否让给控件自身点击）。 */
+    private boolean hasClickableFocus() {
+        View focus = getCurrentFocus();
+        return focus != null && focus != mBinding.getRoot() && focus.isShown() && focus.isEnabled() && focus.isClickable();
     }
 
     private void toggleByRemote() {
@@ -1825,6 +1873,8 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
     public void onBackPressed() {
         if (isVisible(mBinding.control.getRoot())) {
             hideControl();
+            // 控制条收起后把焦点还给视频容器，避免焦点停留在已隐藏按钮上
+            if (isFullscreen()) mBinding.video.requestFocus();
         } else if (isFullscreen() && !isLock()) {
             exitFullscreen();
         } else if (!isLock()) {

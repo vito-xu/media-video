@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.app.Activity;
 import android.view.LayoutInflater;
 
@@ -78,6 +80,7 @@ public class SiteDialog implements SiteAdapter.OnClickListener {
         if (adapter.getItemCount() == 0) return;
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 
     @Override

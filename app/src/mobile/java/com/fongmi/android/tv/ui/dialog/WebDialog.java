@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.content.DialogInterface;
 import android.view.View;
 
@@ -34,5 +36,6 @@ public class WebDialog {
     private void initDialog() {
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 }

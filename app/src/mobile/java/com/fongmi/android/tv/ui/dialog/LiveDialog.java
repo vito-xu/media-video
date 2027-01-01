@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.app.Activity;
 import android.view.LayoutInflater;
 import android.view.WindowManager;
@@ -75,6 +77,7 @@ public class LiveDialog implements LiveAdapter.OnClickListener {
         dialog.getWindow().setAttributes(params);
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 
     @Override

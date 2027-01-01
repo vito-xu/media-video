@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 
@@ -38,6 +39,7 @@ import com.fongmi.android.tv.ui.adapter.VodAdapter;
 import com.fongmi.android.tv.ui.adapter.WordAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.base.ViewType;
+import com.fongmi.android.tv.utils.FocusUtil;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.ui.custom.CustomTextListener;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
@@ -104,6 +106,21 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
         setSite();
         getHot();
         search();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // 搜索框 EditText 默认吃掉上下方向键做光标移动，遥控器无法离开输入框；
+        // 聚焦搜索框时按向下键把焦点交给热门搜索/搜索结果，保证四向导航可达。
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && getCurrentFocus() == mBinding.keyword) {
+            Util.hideKeyboard(mBinding.keyword);
+            View target = FocusUtil.findFirstFocusable(isVisible(mBinding.result) ? mBinding.result : mBinding.agent);
+            if (target != null) {
+                target.requestFocus();
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -284,10 +301,10 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
     public boolean onLongClick(Vod item) {
         if (item == null) return false;
         // 長按搜尋結果：沿用現有 Dialog 樣式，加入「在分類中定位」，單擊仍進詳情
-        new MaterialAlertDialogBuilder(this)
+        FocusUtil.show(new MaterialAlertDialogBuilder(this)
                 .setTitle(item.getVodName())
                 .setItems(new String[]{ResUtil.getString(R.string.locate_in_category)}, (dialog, which) -> locate(item))
-                .show();
+                .create());
         return true;
     }
 
@@ -322,12 +339,12 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
      */
     private void degrade(SearchTarget target, int message) {
         if (isFinishing() || isDestroyed()) return;
-        new MaterialAlertDialogBuilder(this)
+        FocusUtil.show(new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.locate_in_category)
                 .setMessage(message)
                 .setPositiveButton(R.string.locate_open_detail, (dialog, which) -> VideoActivity.collect(this, target.getSiteKey(), target.getVodId(), target.getVodName(), target.getPic()))
                 .setNegativeButton(R.string.dialog_negative, null)
-                .show();
+                .create());
     }
 
     @Override

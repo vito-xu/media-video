@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
+import com.fongmi.android.tv.utils.FocusUtil;
+
 import android.view.LayoutInflater;
 
 import androidx.appcompat.app.AlertDialog;
@@ -52,6 +54,7 @@ public class HistoryDialog implements ConfigAdapter.OnClickListener {
         if (adapter.getItemCount() == 0) return;
         dialog.getWindow().setDimAmount(0);
         dialog.show();
+        FocusUtil.install(dialog);
     }
 
     @Override

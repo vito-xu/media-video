@@ -53,8 +53,8 @@ android {
             dimension "abi"
             ndk { abiFilters "armeabi-v7a" }
             applicationIdSuffix ".coexist"
-            versionCode 277
-            versionName "2.7.2-r7-coexist2"
+            versionCode 278
+            versionName "2.7.2-r7-coexist3"
             manifestPlaceholders = [quickjsProviderAuthority: "com.fongmi.android.tv.coexist.quickjs.provider"]
         }
     }
