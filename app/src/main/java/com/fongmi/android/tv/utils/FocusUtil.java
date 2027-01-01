@@ -35,19 +35,19 @@ import com.fongmi.android.tv.R;
  * mobile 形态的遥控器焦点高亮工具。
  *
  * <p>mobile 资源大多只针对触摸设计：clickable 控件虽然默认可获得焦点，但背景/前景都没有
- * state_focused 样式，电视上用实体遥控器移动焦点时完全看不到当前位置。
- * 这里不改动各页面布局，而是为 clickable/focusable 视图统一叠加：
- * 1）前景 StateListDrawable：仅在 focused 状态绘制「白色粗外框 + 琥珀色内框 + 半透明琥珀底色」，
- *    在深色壁纸与浅色弹窗上都清晰可见；未聚焦时透明，不改变原背景、ripple 与触摸交互；
- * 2）StateListAnimator：卡片/chip/按钮/图标聚焦时轻微放大（1.06x）并抬升阴影，焦点位置更醒目；
- *    整行宽控件（match_parent / 权重布局）只加粗边框与底色，不缩放以免溢出屏幕。
+ * state_focused 样式，电视上用实体遥控器移动焦点时看不到当前位置。
+ *
+ * <p>样式参考 Android TV 官方 Focus system 指南与本仓库 leanback 资源：仅用细白描边 +
+ * 轻微放大/抬升，不再叠加高饱和色块；白描边外侧加 1.5dp 暗色细边，保证在浅色弹窗上同样可见。
+ * - 未聚焦透明，不改变原背景、ripple 与触摸交互；
+ * - 小控件/卡片聚焦时 1.04x 放大并抬升 4dp 阴影；整行 match_parent/weight 控件只描边不变形；
+ * - 已选中状态仍由各页面原有 activated/selected 样式（如黄色文字）表达，焦点与选中分离。
  * leanback 形态已有自己的 selector，不启用。</p>
  */
 public final class FocusUtil {
 
-    private static final int FOCUS_FILL = 0x55FFC107;
-    private static final int FOCUS_AMBER = 0xFFFFC107;
-    private static final float FOCUS_SCALE = 1.06f;
+    private static final int FOCUS_OUTER = 0xCC000000;
+    private static final float FOCUS_SCALE = 1.04f;
 
     private FocusUtil() {
     }
@@ -222,7 +222,9 @@ public final class FocusUtil {
         if (view.isClickable() && !view.isFocusable()) view.setFocusable(true);
         boolean interactive = view.isFocusable() || view.isClickable();
         if (!interactive) return;
-        ensureRing(view);
+        // shape_item / shape_accent / selector_item_round 等背景本身已带 focused 态，
+        // 不再叠前景焦点框，避免出现双层边框。
+        if (!(view.getBackground() instanceof StateListDrawable)) ensureRing(view);
         if (!Boolean.TRUE.equals(view.getTag(R.id.tag_focus_motion))) {
             view.setTag(R.id.tag_focus_motion, Boolean.TRUE);
             applyMotion(view);
@@ -253,17 +255,17 @@ public final class FocusUtil {
         float density = view.getResources().getDisplayMetrics().density;
         ObjectAnimator scaleX = ObjectAnimator.ofFloat(view, View.SCALE_X, FOCUS_SCALE);
         ObjectAnimator scaleY = ObjectAnimator.ofFloat(view, View.SCALE_Y, FOCUS_SCALE);
-        ObjectAnimator lift = ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 8f * density);
+        ObjectAnimator lift = ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 4f * density);
         AnimatorSet focused = new AnimatorSet();
         focused.playTogether(scaleX, scaleY, lift);
-        focused.setDuration(120);
+        focused.setDuration(100);
 
         ObjectAnimator restoreX = ObjectAnimator.ofFloat(view, View.SCALE_X, 1f);
         ObjectAnimator restoreY = ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f);
         ObjectAnimator drop = ObjectAnimator.ofFloat(view, View.TRANSLATION_Z, 0f);
         AnimatorSet normal = new AnimatorSet();
         normal.playTogether(restoreX, restoreY, drop);
-        normal.setDuration(100);
+        normal.setDuration(80);
 
         StateListAnimator animator = new StateListAnimator();
         animator.addState(new int[]{android.R.attr.state_focused}, focused);
@@ -286,22 +288,26 @@ public final class FocusUtil {
 
     private static Drawable createOverlay(Context context) {
         float density = context.getResources().getDisplayMetrics().density;
-        int radius = Math.round(10 * density);
+        int radius = Math.round(8 * density);
+        int edge = Math.max(1, Math.round(1.5f * density));
+        int stroke = Math.max(2, Math.round(2 * density));
+
+        // 外侧 1.5dp 暗色细边：深色壁纸上被白边覆盖，浅色弹窗上提供清晰轮廓
         GradientDrawable outer = new GradientDrawable();
         outer.setShape(GradientDrawable.RECTANGLE);
-        outer.setCornerRadius(radius);
-        outer.setColor(FOCUS_FILL);
-        outer.setStroke(Math.max(3, Math.round(4 * density)), Color.WHITE);
+        outer.setCornerRadius(radius + edge);
+        outer.setColor(Color.TRANSPARENT);
+        outer.setStroke(edge, FOCUS_OUTER);
 
+        // 内侧 2dp 纯白细框，不加色块填充，避免和 activated/selected 的黄色语义混淆
         GradientDrawable inner = new GradientDrawable();
         inner.setShape(GradientDrawable.RECTANGLE);
-        inner.setCornerRadius(Math.max(0, radius - Math.round(4 * density)));
+        inner.setCornerRadius(radius);
         inner.setColor(Color.TRANSPARENT);
-        inner.setStroke(Math.max(2, Math.round(2.5f * density)), FOCUS_AMBER);
+        inner.setStroke(stroke, Color.WHITE);
 
         LayerDrawable layers = new LayerDrawable(new Drawable[]{outer, inner});
-        int inset = Math.max(3, Math.round(5 * density));
-        layers.setLayerInset(1, inset, inset, inset, inset);
+        layers.setLayerInset(1, edge, edge, edge, edge);
 
         StateListDrawable selector = new StateListDrawable();
         selector.addState(new int[]{android.R.attr.state_focused}, layers);

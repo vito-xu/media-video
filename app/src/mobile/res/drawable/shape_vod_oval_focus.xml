@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 圆图卡片焦点高亮 -->
+<!-- 圆图卡片焦点高亮：2dp 白色细边 + 外侧 1.5dp 暗色细边 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item>
         <shape android:shape="oval">
-            <solid android:color="#55FFC107" />
+            <solid android:color="@android:color/transparent" />
             <stroke
-                android:width="4dp"
-                android:color="@color/white" />
+                android:width="1.5dp"
+                android:color="#CC000000" />
         </shape>
     </item>
 
     <item
-        android:bottom="5dp"
-        android:left="5dp"
-        android:right="5dp"
-        android:top="5dp">
+        android:bottom="1.5dp"
+        android:left="1.5dp"
+        android:right="1.5dp"
+        android:top="1.5dp">
         <shape android:shape="oval">
             <stroke
-                android:width="2.5dp"
-                android:color="#FFFFC107" />
+                android:width="2dp"
+                android:color="@color/white" />
         </shape>
     </item>
 

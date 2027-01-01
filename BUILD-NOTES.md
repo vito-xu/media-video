@@ -289,3 +289,16 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
 - 仅 `armeabi_v7a_coexist` flavor 升到 `versionCode 278` / `versionName "2.7.2-r7-coexist3"`，其余 flavor（含 arm64 手机版）保持 276 / `2.7.2-r7`；包名、显示名、QuickJS authority、仅 `armeabi-v7a` 均保持不变。
 - 新增单测：`RemoteKeyTest`（确认键归属/媒体键/控制条唤出键）、`FocusUtilTest`（焦点装饰与缩放策略）。
 - 验证：本地 API 28 模拟器（1920x1080 / 320dpi，`tvbox28_tv1080` 副本 AVD）与 clean release 构建；证据目录 `verify-coexist3/`（含截图与日志）。模拟器非真实 Redmi 电视，真机仍需源站/主人确认（见该目录 README）。
+
+## 共存版焦点样式收敛（2.7.2-r7-coexist4 / versionCode 279）
+
+- 反馈：coexist3 的焦点高亮「有点夸张」——4dp 白色外框 + 2.5dp 琥珀内框 + 33% 琥珀底色 + 1.06x 放大 + 8dp 抬升，且琥珀色与本 App 原有的「已选中/激活」黄色文字语义冲突。
+- 调研结论（Android TV Focus system 指南 / Compose for TV Material3 / 本仓库 leanback）：
+  - Android TV 官方建议按场景混合使用 Scale（默认 1.025 / 1.05 / 1.1）、Border、Glow（2–32dp）、Color，不应无差别叠加；
+  - 本仓库 leanback 资源为 1.5dp 白色细描边（`shape_vod_focused`/`shape_video_focused`），列表项/芯片聚焦为 `black_40` 背景 + 1.5dp 白边，无缩放、无彩色填充；
+  - Compose TV 常用 2dp 白色聚焦框 + 轻微缩放/抬升，焦点（focused）与选中（selected/activated）用不同视觉表达。
+- 调整：
+  - `FocusUtil`：去掉琥珀底色/琥珀内框；改为 2dp 白色细框 + 1.5dp 外侧暗色细边（浅色弹窗同样可见）；缩放从 1.06x 降到 1.04x，抬升从 8dp 降到 4dp；不覆盖各页面原有 activated/selected 黄色选中样式；
+  - `shape_vod_focus` / `shape_vod_oval_focus` / `shape_item_focused` / `shape_accent_focused` 同步改为白 2dp + 暗边 1.5dp 细描边（无琥珀填充）；`shape_item` 聚焦保持原 padding 与 `black_40`，避免文字跳动；
+  - 行为不变：仅 `armeabi_v7a_coexist` 版本继续递增到 `versionCode 279` / `versionName "2.7.2-r7-coexist4"`，其余 flavor 保持 276 / `2.7.2-r7`；仍沿用 coexist 包名、显示名、authority 与仅 armeabi-v7a。
+- 验证：本地 API28 1920x1080/320dpi 模拟器对比截图（首页海报/分类芯片/设置行/浅色弹窗行/详情视频容器/选集/控制条）与单测；细节见 `verify-coexist4/`。
