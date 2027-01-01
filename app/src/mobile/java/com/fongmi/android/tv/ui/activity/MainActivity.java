@@ -37,6 +37,7 @@ import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.receiver.ShortcutReceiver;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.ui.base.BaseActivity;
+import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.ui.custom.FragmentStateManager;
 import com.fongmi.android.tv.ui.fragment.SettingFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPlayerFragment;
@@ -175,6 +176,8 @@ public class MainActivity extends BaseActivity implements NavigationBarView.OnIt
 
     private boolean handleNavFocusKey(int keyCode) {
         View focus = getCurrentFocus();
+        if (focus == null) focus = mBinding.navigation.findFocus();
+        if (isInside(mBinding.container, focus)) mLastContentFocus = focus;
         if (handleCategoryFocus(focus, keyCode)) return true;
         boolean inNav = isInside(mBinding.navigation, focus);
         if (inNav) {
@@ -187,11 +190,40 @@ public class MainActivity extends BaseActivity implements NavigationBarView.OnIt
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
             return focusNavigation(focus);
         }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && handleListDown(focus)) return true;
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP && isInside(mBinding.container, focus)) {
             View up = focus.focusSearch(View.FOCUS_UP);
             if (up == null || up == focus || !isInside(mBinding.container, up)) return focusNavigation(focus);
         }
         return false;
+    }
+
+    /**
+     * 内容网格/列表按 DOWN：只在同一个竖向列表内移动。
+     * 到达已加载的末排时不再把焦点交给底栏或悬浮按钮，而是消费按键并尝试预取下一页；
+     * 若下一页到达，后续 DOWN 会继续进入新加载的条目。真实最后一页则停在最后一项。
+     */
+    private boolean handleListDown(View focus) {
+        if (focus == null || !isInside(mBinding.container, focus)) return false;
+        RecyclerView list = findVerticalRecycler(focus);
+        if (list == null) return false;
+        View next = focus.focusSearch(View.FOCUS_DOWN);
+        if (next != null && next != focus && isInside(list, next)) return false;
+        CustomScroller.requestLoadMore(list);
+        return true;
+    }
+
+    private RecyclerView findVerticalRecycler(View view) {
+        ViewParent p = view.getParent();
+        while (p instanceof View) {
+            if (p instanceof RecyclerView) {
+                RecyclerView rv = (RecyclerView) p;
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                if (lm instanceof LinearLayoutManager && ((LinearLayoutManager) lm).getOrientation() == RecyclerView.VERTICAL) return rv;
+            }
+            p = ((View) p).getParent();
+        }
+        return null;
     }
 
     /**
@@ -252,18 +284,35 @@ public class MainActivity extends BaseActivity implements NavigationBarView.OnIt
         return false;
     }
 
-    private void restoreContentFocus() {
+    private boolean restoreContentFocus() {
         View target = mLastContentFocus;
-        if (target == null || !target.isAttachedToWindow() || !target.isShown()) target = findFirstFocusable(mBinding.container);
-        if (target == null) return;
+        if (!isUsableContentTarget(target)) target = findListChildFocus();
+        if (!isUsableContentTarget(target)) target = findFirstFocusable(mBinding.container);
+        if (target == null) return false;
         final View request = target;
-        // 按键分发过程中 BottomNavigationItemView 仍持有焦点树，post 到下一帧再切回内容区
+        mLastContentFocus = request;
+        // 先同步请求一次，再 post 到下一帧兜底（BottomNavigationItemView 可能仍在焦点分发中）
+        request.requestFocus();
         request.post(() -> {
-            if (!request.isAttachedToWindow() || !request.isShown() || !request.requestFocus()) {
-                View first = findFirstFocusable(mBinding.container);
-                if (first != null) first.requestFocus();
+            if (request.isAttachedToWindow() && request.isShown() && !request.isFocused()) request.requestFocus();
+            if (!request.isFocused()) {
+                View fallback = findListChildFocus();
+                if (fallback == null) fallback = findFirstFocusable(mBinding.container);
+                if (fallback != null) fallback.requestFocus();
             }
         });
+        return true;
+    }
+
+    private boolean isUsableContentTarget(View view) {
+        return view != null && view.isAttachedToWindow() && view.isShown() && view.isEnabled() && isInside(mBinding.container, view);
+    }
+
+    private View findListChildFocus() {
+        RecyclerView list = findVerticalList(mBinding.container);
+        if (list == null) return null;
+        View first = FocusUtil.findFirstFocusable(list);
+        return first;
     }
 
     private boolean isInside(View parent, View child) {

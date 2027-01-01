@@ -329,6 +329,11 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
         mR4 = this::showEmpty;
         mPiP = new PiP();
         mHint = PlayerHint.create(this);
+        // 电视大横屏默认完整展示简介与演员，避免 2 行/1 行截断；手机保持原折叠交互
+        if (ResUtil.isLargeLandscape(this)) {
+            mBinding.content.setMaxLines(Integer.MAX_VALUE);
+            mBinding.actor.setMaxLines(Integer.MAX_VALUE);
+        }
         setForeground(true);
         setRecyclerView();
         setVideoView();
@@ -1033,7 +1038,10 @@ public class VideoActivity extends BaseActivity implements Clock.Callback, Custo
 
     private void exitFullscreen() {
         if (!isFullscreen()) return;
-        setRequestedOrientation(isPort() ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        // 电视/大屏横屏退出全屏后保持横屏详情布局（系统电视本身也忽略竖屏锁定）；
+        // 手机仍按原行为回到竖屏。
+        if (ResUtil.isLargeLandscape(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        else setRequestedOrientation(isPort() ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         App.post(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 50);
         mBinding.control.full.setVisibility(View.VISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);

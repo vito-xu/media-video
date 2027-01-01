@@ -153,7 +153,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     @Override
     protected void initEvent() {
         mBinding.swipeLayout.setOnRefreshListener(this);
-        mBinding.recycler.addOnScrollListener(mScroller = new CustomScroller(this));
+        mScroller.attach(mBinding.recycler);
+        mBinding.recycler.addOnScrollListener(mScroller);
     }
 
     @Override
@@ -235,7 +236,9 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         checkPosition(first);
         // 先處理定位（可能釘頂），再決定是否自動補一頁
         handleTarget(result, first, size);
-        checkMore(size);
+        checkMore();
+        // notifyItemRangeInserted 后布局尚未完成，下一帧再按真实可见位置检查一次是否需要预取下一页
+        mBinding.recycler.post(this::checkMore);
     }
 
     private void addVideo(Result result) {
@@ -250,11 +253,12 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         mPage = null;
     }
 
-    private void checkMore(int count) {
+    private void checkMore() {
         // 只有「正在掃描 / 首屏定位待命」時暫停翻頁；釘頂只是展示，命中或掃描結束後照常翻頁
-        if (isPagingBlocked()) return;
-        if (mScroller.isDisable() || count == 0 || mBinding.recycler.canScrollVertically(1) || mBinding.recycler.getScrollState() > 0 || isHome()) return;
-        getVideo(getTypeId(), String.valueOf(mScroller.addPage()));
+        if (isPagingBlocked() || mScroller.isDisable() || mBinding == null || isHome()) return;
+        if (mAdapter.getItemCount() == 0 || mBinding.recycler.getScrollState() > 0) return;
+        // 首屏内容不足一屏或最后一排已可见时自动补下一页；否则交给 CustomScroller 在焦点/触摸滚动到末排时预取
+        mScroller.loadMoreIfNeeded(mBinding.recycler);
     }
 
     /**
@@ -303,12 +307,13 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     @Override
-    public void onLoadMore(String page) {
-        if (isHome()) return;
+    public boolean onLoadMore(String page) {
+        if (isHome()) return false;
         // 只有掃描中才擋翻頁；釘頂不擋，取消/結束掃描後可繼續下拉翻頁
-        if (isPagingBlocked()) return;
+        if (isPagingBlocked()) return false;
         mScroller.setLoading(true);
         getVideo(getTypeId(), page);
+        return true;
     }
 
     @Override

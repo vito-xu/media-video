@@ -56,6 +56,12 @@ public class ResUtil {
         return App.get().getResources().getConfiguration().smallestScreenWidthDp >= 600;
     }
 
+    /** 电视/大屏横屏：1080p/320dpi 为 960x540dp，用于调整图片列数与详情页文本展开。 */
+    public static boolean isLargeLandscape(Context context) {
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        return UiPolicy.isLargeLandscape(metrics.widthPixels, metrics.heightPixels, metrics.density);
+    }
+
     public static int sp2px(int sp) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, getDisplayMetrics());
     }

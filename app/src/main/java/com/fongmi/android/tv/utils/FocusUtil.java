@@ -12,8 +12,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.widget.AdapterView;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -77,7 +80,106 @@ public final class FocusUtil {
      */
     public static void install(@Nullable View root) {
         if (root == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isMobile()) return;
+        installFocusObserver(root);
         explore(root);
+    }
+
+    /**
+     * 全局焦点监听：任一控件获得焦点后，把它所在的所有滚动容器逐级滚动到完整可见。
+     * 遥控器走 focusSearch/requestChildFocus 时 RecyclerView/NestedScrollView 只保证焦点“部分可见”，
+     * 卡片缩放后底部会被裁切；这里统一按完整 bounds + 安全边距校正。
+     */
+    private static void installFocusObserver(View root) {
+        if (Boolean.TRUE.equals(root.getTag(R.id.tag_focus_observer))) return;
+        if (!root.isAttachedToWindow()) {
+            // ViewTreeObserver 在未 attach 时注册的监听可能不会合并到窗口根，等 attach 后再安装
+            root.post(() -> installFocusObserver(root));
+            return;
+        }
+        root.setTag(R.id.tag_focus_observer, Boolean.TRUE);
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener(new ViewTreeObserver.OnGlobalFocusChangeListener() {
+            @Override
+            public void onGlobalFocusChanged(View oldFocus, View newFocus) {
+                if (newFocus == null) return;
+                newFocus.post(() -> ensureVisible(newFocus));
+            }
+        });
+    }
+
+    /**
+     * 纯逻辑：计算让 [start,end] 完整落入 [viewportStart,viewportEnd]（各留 margin）所需的滚动增量。
+     * 返回值 >0 表示内容向上滚（显示更靠后的内容），<0 表示内容向下滚。
+     */
+    public static int scrollDelta(int start, int end, int viewportStart, int viewportEnd, int margin) {
+        int min = viewportStart + margin;
+        int max = viewportEnd - margin;
+        if (max <= min) {
+            min = viewportStart;
+            max = viewportEnd;
+        }
+        if (end - start > max - min) return start - min;
+        if (start < min) return start - min;
+        if (end > max) return end - max;
+        return 0;
+    }
+
+    /** 获取焦点控件时让其完整可见（遍历所有祖先滚动容器，支持嵌套）。 */
+    public static void ensureVisible(@Nullable View view) {
+        if (view == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isMobile()) return;
+        if (!view.isAttachedToWindow() || !view.isShown()) return;
+        int margin = Math.max(8, Math.round(16f * view.getResources().getDisplayMetrics().density));
+        View current = view;
+        ViewParent parent = view.getParent();
+        while (parent instanceof View) {
+            View p = (View) parent;
+            if (p instanceof RecyclerView) {
+                scrollRecyclerToShow((RecyclerView) p, view, margin);
+            } else if (p instanceof NestedScrollView || p instanceof ScrollView) {
+                scrollViewToShow((ViewGroup) p, view, margin, true);
+            } else if (p instanceof HorizontalScrollView) {
+                scrollViewToShow((ViewGroup) p, view, margin, false);
+            }
+            parent = p.getParent();
+        }
+    }
+
+    private static View currentChild(ViewGroup ancestor, View descendant) {
+        View child = descendant;
+        ViewParent parent = child.getParent();
+        while (parent instanceof View && parent != ancestor) {
+            child = (View) parent;
+            parent = child.getParent();
+        }
+        return parent == ancestor ? child : null;
+    }
+
+    private static void scrollRecyclerToShow(RecyclerView rv, View descendant, int margin) {
+        RecyclerView.LayoutManager lm = rv.getLayoutManager();
+        if (lm == null || rv.getWidth() == 0 || rv.getHeight() == 0) return;
+        View child = currentChild(rv, descendant);
+        if (child == null) return;
+        Rect rect = new Rect(0, 0, child.getWidth(), child.getHeight());
+        rv.offsetDescendantRectToMyCoords(child, rect);
+        if (lm.canScrollHorizontally()) {
+            int dx = scrollDelta(rect.left, rect.right, rv.getPaddingLeft(), rv.getWidth() - rv.getPaddingRight(), margin);
+            if (dx != 0) rv.scrollBy(dx, 0);
+        } else if (lm.canScrollVertically()) {
+            int dy = scrollDelta(rect.top, rect.bottom, rv.getPaddingTop(), rv.getHeight() - rv.getPaddingBottom(), margin);
+            if (dy != 0) rv.scrollBy(0, dy);
+        }
+    }
+
+    private static void scrollViewToShow(ViewGroup scroll, View descendant, int margin, boolean vertical) {
+        if (scroll.getWidth() == 0 || scroll.getHeight() == 0) return;
+        Rect rect = new Rect(0, 0, descendant.getWidth(), descendant.getHeight());
+        scroll.offsetDescendantRectToMyCoords(descendant, rect);
+        if (vertical) {
+            int dy = scrollDelta(rect.top, rect.bottom, scroll.getPaddingTop(), scroll.getHeight() - scroll.getPaddingBottom(), margin);
+            if (dy != 0) scroll.scrollBy(0, dy);
+        } else {
+            int dx = scrollDelta(rect.left, rect.right, scroll.getPaddingLeft(), scroll.getWidth() - scroll.getPaddingRight(), margin);
+            if (dx != 0) scroll.scrollBy(dx, 0);
+        }
     }
 
     /** 查找视图树中第一个可见且可聚焦的子视图（用于遥控器键盘导航落点）。 */
@@ -218,6 +320,15 @@ public final class FocusUtil {
 
     private static void enhance(View view) {
         if (isManaged(view)) return;
+        // 滚动容器本身不叠加焦点框，也不允许抢占 item 焦点（焦点应落在具体条目/控件上）
+        if (view instanceof RecyclerView || view instanceof ViewPager || view instanceof NestedScrollView
+                || view instanceof ScrollView || view instanceof HorizontalScrollView) {
+            if (view.isFocusable() || view.isFocusableInTouchMode()) {
+                if (view.isFocusableInTouchMode()) view.setFocusableInTouchMode(false);
+                view.setFocusable(false);
+            }
+            return;
+        }
         // 部分 mobile 控件只设了 clickable，明确补上 focusable，保证遥控器能选中
         if (view.isClickable() && !view.isFocusable()) view.setFocusable(true);
         boolean interactive = view.isFocusable() || view.isClickable();

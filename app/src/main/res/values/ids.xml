@@ -8,5 +8,6 @@
     <item name="tag_focus_recycler" type="id" />
     <item name="tag_focus_list" type="id" />
     <item name="tag_focus_list_child" type="id" />
+    <item name="tag_focus_observer" type="id" />
 
 </resources>

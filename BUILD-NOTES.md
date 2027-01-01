@@ -302,3 +302,18 @@ JAVA_HOME=~/jdks/jdk-17.0.20.1+1/Contents/Home \
   - `shape_vod_focus` / `shape_vod_oval_focus` / `shape_item_focused` / `shape_accent_focused` 同步改为白 2dp + 暗边 1.5dp 细描边（无琥珀填充）；`shape_item` 聚焦保持原 padding 与 `black_40`，避免文字跳动；
   - 行为不变：仅 `armeabi_v7a_coexist` 版本继续递增到 `versionCode 279` / `versionName "2.7.2-r7-coexist4"`，其余 flavor 保持 276 / `2.7.2-r7`；仍沿用 coexist 包名、显示名、authority 与仅 armeabi-v7a。
 - 验证：本地 API28 1920x1080/320dpi 模拟器对比截图（首页海报/分类芯片/设置行/浅色弹窗行/详情视频容器/选集/控制条）与单测；细节见 `verify-coexist4/`。
+
+## 共存版 1080p 列表滚动/详情页显示修复（2.7.2-r7-coexist5 / versionCode 280）
+
+- 反馈：Redmi TV（Android 9 / API28，1920x1080 / 320dpi，纯 armeabi-v7a）安装 coexist3（versionCode 278）后，进入资源列表「显示内容不多、往下按几下无法继续、显示不完整」；另补充详情页 1080p 横屏视频 440px 下方内容重叠、选集被截断、简介截断且焦点卡在简介。
+- 根因（代码/实测）：
+  1. `fragment_vod.xml` 原 CoordinatorLayout 中 `pager` 实测高度 810px、顶部偏移 214px，在 920px 内容区内底部延伸到 1024px，超出 56dp 底栏上沿 104px；`RecyclerView` 实际高度 730/834px 而可见区域被父容器裁到 968px，导致末排被底栏遮挡且滚动范围少算。
+  2. `CustomScroller.onScrolled` 仅在 `SCROLL_STATE_IDLE` 以外且 `!canScrollVertically(1)` 时翻页；遥控焦点移动/`requestChildFocus` 属于程序化滚动（state 常为 IDLE），`checkMore()` 首屏又能滚动即返回，导致分类/资源列表永远只加载第 1 页（20 条）；同时 `MainActivity` 未拦截列表末排 DOWN，最后一项后焦点直接落到底部导航 `vod` 且无法继续。
+  3. 电视横屏 1080p 下 `Product.getColumn` 仅 5 列（~345x477px 海报卡），706px 网格高度只能完整显示 1 排+半排；详情页 `activity_video.xml` 内层 LinearLayout 使用 `match_parent`，横屏 592px 视口下简介/选集区超出且 NestedScrollView 不可滚；`content`/`actor` 默认 2 行/1 行截断；`exitFullscreen` 在大屏横屏仍请求竖屏（真机忽略后形成横向详情布局）。
+- 修复：
+  - 列表：`fragment_vod.xml` 改为固定顶部栏 + 内层 CoordinatorLayout 精确占用剩余高度（`0dp/weight=1`），底栏不再遮挡；TV 大横屏（`UiPolicy.isLargeLandscape`，>=900x480dp）列数基准 7→10（默认 Large 为 8 列），1080p 首屏 2 整排+第 3 排，20 条可完整滚动；`FocusUtil.ensureVisible()` 监听全局焦点，对每个焦点控件的 RecyclerView/NestedScrollView/ScrollView 祖先按完整 bounds+16dp 安全边距校正滚动（跳过滚动容器自身焦点与焦点框）。
+  - 翻页：`CustomScroller` 去掉 `SCROLL_STATE_IDLE` 门槛，`onScrolled` 任意向下滚动都按提前 2 排阈值预取；`attach()`/`requestLoadMore()` 支持 `MainActivity` 在列表末排按 DOWN 主动触发；`checkMore()` 在数据到达及下一帧按真实可见位置自动补齐；`onScrolled` 回调改为返回 boolean，避免扫描/All 搜索等场景 loading 卡死。搜索页 `CollectActivity` 同样接入。
+  - 焦点：`MainActivity` 记录内容区焦点、底栏 UP 恢复焦点到内容；内容列表末排 DOWN 消费并预取下一页，不再跳到底栏或悬浮按钮；列表焦点保持在条目完整可见区域。
+  - 详情页：`activity_video.xml` 内容容器改 `wrap_content`、底部 padding 8dp→64dp；`VideoActivity` 在电视大横屏默认展开简介/演员（maxLines=MAX）；`exitFullscreen` 大屏横屏保持横屏（手机仍回竖屏），退出全屏仍恢复 `app:id/video` 焦点；`NestedScrollView` 由 `FocusUtil.ensureVisible` 逐项滚动，概览/线路/选集/简介/More 全部可达且完整显示。
+  - 保留 coexist2/3/4 已验收：RemoteKey 快进/快退/媒体键、详情 video 聚焦按 OK 最大化、退出恢复焦点、细描边焦点样式均未改动；仅 `armeabi_v7a_coexist` 升至 versionCode 280 / 2.7.2-r7-coexist5，其余 flavor 保持 276 / 2.7.2-r7。
+- 回归与验证：`FocusUtilTest` / `RemoteKeyTest` / 新增 `CustomScrollerTest` / `UiPolicyTest` 共 13 项通过；clean `assembleMobileJavaArmeabi_v7a_coexistRelease` + 旧 `assembleMobileJavaArm64_v8aRelease` 成功；API28 1920x1080/320dpi 模拟器 release APK 证据与真机边界见 `verify-coexist5/README.md`。

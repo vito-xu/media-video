@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.fongmi.android.tv.bean.Style;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.UiPolicy;
 
 public class Product {
 
@@ -12,9 +13,7 @@ public class Product {
     }
 
     public static int getColumn(Context context) {
-        int count = ResUtil.isLand(context) ? 7 : 5;
-        count = count + (ResUtil.isPad() ? 1 : 0);
-        return Math.abs(Setting.getSize() - count);
+        return UiPolicy.columns(ResUtil.isLand(context), ResUtil.isLargeLandscape(context), ResUtil.isPad(), Setting.getSize());
     }
 
     public static int getColumn(Context context, Style style) {

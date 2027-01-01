@@ -145,6 +145,7 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
         mBinding.collect.setItemAnimator(null);
         mBinding.collect.setAdapter(mCollectAdapter = new CollectAdapter(this));
         mBinding.recycler.setHasFixedSize(true);
+        mScroller.attach(mBinding.recycler);
         mBinding.recycler.addOnScrollListener(mScroller);
         mBinding.recycler.setAdapter(mSearchAdapter = new SearchAdapter(this));
         mBinding.wordRecycler.setHasFixedSize(false);
@@ -179,6 +180,7 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
             if (same) mCollectAdapter.getActivated().getList().addAll(result.getList());
             if (same) mSearchAdapter.addAll(result.getList());
             mScroller.endLoading(result);
+            mBinding.recycler.post(() -> mScroller.loadMoreIfNeeded(mBinding.recycler));
         });
     }
 
@@ -348,12 +350,13 @@ public class CollectActivity extends BaseActivity implements CustomScroller.Call
     }
 
     @Override
-    public void onLoadMore(String page) {
+    public boolean onLoadMore(String page) {
         Collect activated = mCollectAdapter.getActivated();
-        if ("all".equals(activated.getSite().getKey())) return;
+        if ("all".equals(activated.getSite().getKey())) return false;
+        mScroller.setLoading(true);
         mViewModel.searchContent(activated.getSite(), mBinding.keyword.getText().toString(), page);
         activated.setPage(Integer.parseInt(page));
-        mScroller.setLoading(true);
+        return true;
     }
 
     @Override
